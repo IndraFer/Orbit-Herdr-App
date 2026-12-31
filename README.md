@@ -7,7 +7,7 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
 ![Orbit Open-Workspace](preview.png)
 
 > [!NOTE]
-> **Disclaimer:** This project is 100% AI-assisted and intended for educational purposes only. It will be maintained as a side project in spare time only, with no guarantees of ongoing support, updates, or production readiness.
+> **Disclaimer:** This project is 100% AI-assisted and intended for personal and educational use. It is maintained as a side project in my spare time, with no guarantees of ongoing support, updates, or production readiness.
 
 ## Highlights
 
