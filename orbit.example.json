@@ -1,0 +1,35 @@
+{
+  "git": {
+    "pollSeconds": 45,
+    "remotes": {
+      "github": {
+        "enabled": true,
+        "cli": "gh"
+      },
+      "forgejo": {
+        "enabled": false,
+        "instances": [
+          {
+            "host": "git.example.com",
+            "baseUrl": "https://git.example.com",
+            "token": ""
+          }
+        ]
+      },
+      "gitea": {
+        "enabled": false,
+        "instances": []
+      }
+    }
+  },
+  "quota": {
+    "pollSeconds": 180,
+    "piSubscriptionFile": "~/.pi/agent/subscription-usage.json",
+    "piSessions": true,
+    "limits": {
+      "openrouter": null,
+      "commandcode": null,
+      "fireworks": null
+    }
+  }
+}

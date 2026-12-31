@@ -1,0 +1,6 @@
+{
+  "name": "orbit-tabs",
+  "version": "1.0.0",
+  "description": "Orbit Open-Workspace top tab bar with sidebar toggle, modal launchers (Insight, Inbox, Git, Kanban), and side panel toggles (Summary, Files, Changes).",
+  "place": "none"
+}

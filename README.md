@@ -1,0 +1,108 @@
+# Orbit Herdr — Orbit Open-Workspace (`v1.0.0`)
+
+A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
+
+Designed for managing multiple coding agents, plain shell workspaces, notes/documents, Git/PRs/Issues, and multi-provider API usage from a single clean desktop cockpit — with **zero hardcoded paths or agents**.
+
+![Orbit Open-Workspace](preview.png)
+
+> [!NOTE]
+> **Disclaimer:** This project is 100% AI-assisted and intended for educational purposes only. It will be maintained as a side project in spare time only, with no guarantees of ongoing support, updates, or production readiness.
+
+## Highlights
+
+- **Theme-Native UI:** Inherits your active Herdr theme (Light, Dark, custom) with zero hardcoded colors.
+- **Workflow-Agnostic Workspaces (`orbit-sidebar`):**
+  - Pin important workspaces to the top and reorder by drag-and-drop (`space.move`).
+  - Auto-detected colorful stack/kind icons from real folder contents (Python, TypeScript/JS, Go, Rust, PHP, Docker, Obsidian Vault, Data/Docs, Shell, etc.).
+  - Live nested agent & sub-agent tree monitor under each workspace (`ASK`, `DONE`, live spinner, foldable chevron).
+- **Zero-Hardcode Quick Launch:**
+  - Bookmark any folder (`☆` on hover or `+` folder picker) and drag-and-drop to reorder.
+  - Default click opens a clean shell terminal (or focuses the open workspace).
+  - `⋯` (or right-click) opens a dynamic menu powered by Herdr's `knownAgents()` showing all agents installed on your machine.
+- **Dynamic Quota & Usage (`orbit-sidebar` + `orbit-modal`):**
+  - Automatically discovers quotas from **Herdr-connected agents** (e.g., Antigravity `agy usage --json`, OpenCode `opencode stats`) — only probing agents actually installed/running.
+  - Automatically tracks **Pi multi-provider usage** (`~/.pi/agent/subscription-usage.json` and `~/.pi/agent/sessions/*/*.jsonl`) across OpenCode GO, CommandCode, ChatGPT/Codex, OpenRouter, NVIDIA NIM, Fireworks, DeepSeek, Kimi, zAI, Claude, Groq, xAI, Mistral, etc. — showing only providers with active usage or quota windows.
+  - `Active | All` filter, compact checkbox Show/Hide dropdown (`⋯`), formatted USD currency, optional spend caps in `orbit.json`, and a full-screen `Quota` detail tab (`⤢`).
+- **Clean Top Bar (`orbit-tabs`):**
+  - Single sidebar toggle button on the left of the tab strip.
+  - Right-aligned action groups separated cleanly: **Modals** (`Insight`, `Inbox`, `Git`, `Kanban`) `|` **Side Panels** (`Summary`, `Files`, `Changes`).
+- **Live Summary Side Panel (`orbit-summary`):**
+  - Responsive KPI strip (automatically compacts to 1 row on short windows `< 580px`) and independently scrollable sub-categories (`01 / NEEDS YOU`, `02 / WORKING`, `03 / CHANGES & DIFF`, `04 / READY & IDLE`).
+  - Fast reactive terminal scraping for blocked agents with **strict live-option parsing** (never fabricates fake `Yes/No` buttons) and direct inline replies via `hc send --force --json`.
+  - Dynamic Git scanner across open workspaces & Quick Launch folders (including 1-level child repo discovery) with `+added/-deleted` diff stats and labeled GitHub (`gh`), Forgejo, and Gitea PRs & Issues.
+- **Insight Analytics & Productivity Modal (`orbit-modal`):**
+  - **Insight:** `Agent Activity` + `Daily Git Commits` side-by-side, full-width stacked **`Provider Usage`**, full `YYYY/MM/DD` date axes (`7 / 14 / 30 DAYS`), and 4 summary cards (`Top Projects by Cost`, `Top Models`, `Busiest Repos`, `Pending Changes & PRs`).
+  - **Inbox**, **Git**, **Kanban**, **Agents** (live `hc read` inspector + quick prompts), and **Quota**.
+- **Material File Explorer & Center Markdown/Code Viewer (`orbit-files` + `orbit-viewer`):**
+  - Colorful folder & language icons; preserves active workspace `cwd` even while viewing files.
+  - Clicking a file opens a center `orbit-viewer` tab (or hover `Split` for side-by-side) with `Preview | Source` toggle for Markdown, syntax-highlighted read-only `Editor`, soft-wrap toggle, copy path, and live file reload.
+
+![Orbit Insight Dashboard](preview-insight.png)
+
+## Quick Install
+
+### Option 1: One-command installer (macOS / Linux)
+
+```bash
+git clone https://github.com/IndraFer/Orbit-Herdr-App.git
+cd Orbit-Herdr-App
+./install.sh
+```
+
+The installer:
+1. Copies `layouts/orbit.json` & `layouts/orbit.svg` into `~/.config/herdr-app/layouts/`
+2. Installs all 6 `orbit-*` mods into `~/.config/herdr-app/mods/`
+3. Creates `~/.config/herdr-app/orbit.json` from `orbit.example.json` if not present (never overwrites your existing config)
+4. Safely merges the `layout:orbit` keybindings into `~/.config/herdr-app/keys.json`
+5. Runs `herdr-app check` on every mod and switches the running Herdr window to **Orbit Open-Workspace**
+
+### Option 2: Manual / Agent Install
+
+Copy `layouts/*` into `~/.config/herdr-app/layouts/` and `mods/*` into `~/.config/herdr-app/mods/`, merge `keys.json`, verify with `herdr-app check ~/.config/herdr-app/mods/orbit-*`, and switch layouts via `Cmd+Shift+L` / `Ctrl+Shift+L`.
+
+## Keyboard Shortcuts (`layout:orbit`)
+
+| Shortcut | Action |
+| :--- | :--- |
+| `⌘⌥1` | Open **Insight** analytics modal |
+| `⌘⌥I` / `⌘⇧A` | Open **Inbox** modal |
+| `⌘⌥G` | Open **Git, PRs & Issues** modal |
+| `⌘⌥K` / `⌘⌥2` | Open **Kanban** board modal |
+| `⌘⌥W` | Toggle **Summary** side panel |
+| `⌘⌥R` | Refresh Summary & Git scan |
+| `Esc` | Close active modal |
+
+## Configuration (`~/.config/herdr-app/orbit.json`)
+
+All settings are optional. Copy `orbit.example.json` to `~/.config/herdr-app/orbit.json` to customize:
+
+- **Git remotes:** GitHub (`gh` CLI) is enabled by default; optionally add Forgejo or Gitea instances (`host`, `baseUrl`, `token`).
+- **Quota spend caps:** Optionally add monthly/account spend caps under `quota.limits` (e.g., `"openrouter": 50`, `"fireworks": 25`) to render limit progress bars.
+
+## Bundle Structure
+
+```text
+orbitOpenWorkspace.herdr/
+├── README.md
+├── RECIPE.md            # Standard herdr.dev/layouts rebuild brief
+├── preview.png          # Main workspace preview (demo data)
+├── preview-insight.png  # Insight modal preview (demo data)
+├── install.sh           # Portable installer & validator
+├── keys.json            # layout:orbit keybinding section
+├── orbit.example.json   # Optional configuration template
+├── layouts/
+│   ├── orbit.json
+│   └── orbit.svg
+└── mods/
+    ├── orbit-sidebar/
+    ├── orbit-tabs/
+    ├── orbit-summary/
+    ├── orbit-modal/
+    ├── orbit-files/
+    └── orbit-viewer/
+```
+
+## License
+
+MIT

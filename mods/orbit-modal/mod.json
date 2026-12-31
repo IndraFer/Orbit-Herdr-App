@@ -1,0 +1,6 @@
+{
+  "name": "orbit-modal",
+  "version": "1.0.0",
+  "description": "Orbit Open-Workspace modal dialog with Insight analytics, Inbox, Git/PR/Issues, Kanban board, Workers inspector, and dynamic Quota overview.",
+  "place": "none"
+}

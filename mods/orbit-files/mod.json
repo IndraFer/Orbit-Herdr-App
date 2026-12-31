@@ -1,0 +1,6 @@
+{
+  "name": "orbit-files",
+  "version": "1.0.0",
+  "description": "Orbit Open-Workspace file explorer with Material-style folder & language icons that opens files in center orbit-viewer tabs.",
+  "place": "none"
+}

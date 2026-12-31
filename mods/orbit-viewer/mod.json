@@ -1,0 +1,6 @@
+{
+  "name": "orbit-viewer",
+  "version": "1.0.0",
+  "description": "Orbit Open-Workspace file & Markdown viewer (Preview | Source) opening cleanly in center tabs or splits.",
+  "place": "none"
+}
