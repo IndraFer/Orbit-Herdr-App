@@ -1,6 +1,6 @@
 import { View, div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, focused, home, layout, layoutOptions, nextCommand, notify, openOverlay, panes, run, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { agents, appHome, checking, exec, focused, home, layout, layoutOptions, nextCommand, notify, openOverlay, panes, run, setShared, settings, shared, spaces, theme, window } from "herdr";
 
 const SIDEBAR = { id: "sidebar" };
 const DEFAULT_SIDEBAR_WIDTH = 280;
@@ -120,6 +120,8 @@ export default class OrbitTabs extends View {
       this.shieldPath = null;
     }
     if (checking()) return;
+    this.refreshSubagents(cx);
+    cx.timer.every(15000, (cx) => this.refreshSubagents(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand();
@@ -135,6 +137,32 @@ export default class OrbitTabs extends View {
         else if (cmd === "changes") this.togglePanel("changes");
         cx.notify();
       }
+    });
+  }
+
+  refreshSubagents(cx) {
+    if (this.subagentsBusy || !window()?.visible) return;
+    const focus = focused();
+    const selected = focus?.shown ?? focus?.terminal;
+    const targets = agents().filter((a) => /^t[1-9]\d*$/.test(a.address) && (a.app === "pi" || a.app === "opencode"))
+      .sort((a, b) => Number(b.address === selected) - Number(a.address === selected))
+      .slice(0, 8).map((a) => `${a.app}:${a.address}`);
+    if (!targets.length) {
+      if (Object.keys(shared("orbit.session.subagents") ?? {}).length) setShared("orbit.session.subagents", {});
+      return;
+    }
+    this.subagentsBusy = true;
+    cx.spawn(async () => {
+      try {
+        const result = await exec("node", [`${appHome()}/mods/orbit-sidebar/native-children.mjs`, ...targets], { timeout: 5500 });
+        if (result.code === 0) {
+          const data = JSON.parse(result.stdout);
+          if (Object.keys(data).length || Object.keys(shared("orbit.session.subagents") ?? {}).length) {
+            setShared("orbit.session.subagents", data);
+          }
+        }
+      } catch { /* Optional local sources are unavailable. Cached rows expire. */ }
+      finally { this.subagentsBusy = false; }
     });
   }
 

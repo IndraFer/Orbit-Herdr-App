@@ -17,16 +17,23 @@ const terminalAddress = /^t[1-9]\d*$/;
 /** @typedef {{owner?: {pid?: number, start?: number}, argv?: string[], gone_since?: number | null, reported_cwd?: string, owner_cwd?: string}} ResumeRecord */
 /** @typedef {{terminals?: Record<string, {created_ms?: number, resume?: {words?: Record<number, {record?: ResumeRecord}>}}>}} Registry */
 /** @typedef {{address: string, state?: string, created_ms?: number, foreground?: {pid?: number}, status?: {app?: string}}} Terminal */
-/** @param {Registry} registry @param {Terminal} terminal @param {string} agentDir @param {string} [sessionDir] */
-export function bindPiSession(registry, terminal, agentDir, sessionDir) {
-  if (!terminalAddress.test(terminal?.address ?? "") || terminal.state !== "live" || terminal.status?.app !== "pi") return null;
+/** @param {Registry} registry @param {Terminal} terminal @param {string} app */
+export function localResumeRecord(registry, terminal, app) {
+  if (!terminalAddress.test(terminal?.address ?? "") || terminal.state !== "live" || terminal.status?.app !== app) return null;
   const pid = terminal.foreground?.pid;
   if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return null;
   const entry = registry.terminals?.[terminal.address.slice(1)];
   if (!entry || typeof terminal.created_ms !== "number" || entry.created_ms !== terminal.created_ms) return null;
   const record = entry.resume?.words?.[pid]?.record;
   if (record?.owner?.pid !== pid || record.gone_since != null || !Array.isArray(record.argv)) return null;
-  if (basename(record.argv[0] ?? "") !== "pi") return null;
+  return basename(record.argv[0] ?? "") === app ? record : null;
+}
+
+/** @param {Registry} registry @param {Terminal} terminal @param {string} agentDir @param {string} [sessionDir] */
+export function bindPiSession(registry, terminal, agentDir, sessionDir) {
+  const record = localResumeRecord(registry, terminal, "pi");
+  if (!record?.argv || !record.owner) return null;
+  const pid = record.owner.pid;
   const flag = record.argv.indexOf("--session");
   const value = flag > 0 ? record.argv[flag + 1] : null;
   const cwd = record.reported_cwd || record.owner_cwd;
@@ -59,6 +66,7 @@ const tokenCount = (value) => typeof value === "number" && Number.isSafeInteger(
  */
 export function contextBreakdown(used, estimate, usage) {
   if (used === null) return null;
+  /** @type {Record<'input' | 'output' | 'cacheRead' | 'cacheWrite', number | null>} */
   const empty = { input: null, output: null, cacheRead: null, cacheWrite: null };
   if (estimate.tokens !== used || (!usage && estimate.usageTokens !== 0)) return { ...empty, estimated: null, other: used };
   const estimated = Math.min(used, estimate.trailingTokens);
@@ -144,18 +152,29 @@ function findPiRoot() {
   return null;
 }
 
-/** @param {string} address */
-function readNativeBinding(address) {
-  const terminal = JSON.parse(execFileSync("hc", ["get", address, "--json"], { timeout: 1400, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-  if (terminal.address !== address || terminal.status?.app !== "pi") return null;
+/** @param {string} address @param {number} [timeout] */
+export function readLocalTerminal(address, timeout = 1400) {
+  if (!terminalAddress.test(address)) return null;
+  const terminal = JSON.parse(execFileSync("hc", ["get", address, "--json"], { timeout, encoding: "utf8", maxBuffer: 2 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] }));
+  return terminal.address === address ? terminal : null;
+}
+
+export function readLocalRegistry() {
   const core = (env.HC_SESSION ?? "").trim() || "default";
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(core)) return null;
   const state = env.XDG_STATE_HOME || join(homedir(), ".local/state");
   const registryPath = join(state, "herdr-core", core, "terminals.json");
   const info = statSync(registryPath);
   if (!info.isFile() || info.size > MAX_REGISTRY_BYTES) return null;
-  const registry = JSON.parse(readFileSync(registryPath, "utf8"));
-  return bindPiSession(registry, terminal, env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"), env.PI_CODING_AGENT_SESSION_DIR);
+  return JSON.parse(readFileSync(registryPath, "utf8"));
+}
+
+/** @param {string} address */
+function readNativeBinding(address) {
+  const terminal = readLocalTerminal(address);
+  if (terminal?.status?.app !== "pi") return null;
+  const registry = readLocalRegistry();
+  return registry ? bindPiSession(registry, terminal, env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"), env.PI_CODING_AGENT_SESSION_DIR) : null;
 }
 
 /** @param {string} [address] @param {string} [previous] */

@@ -2,6 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [Unreleased]
+
+- Show Herdr child terminal counts in Summary and supported in-engine sub-agent records in Workspaces and Summary. Use exact session binding for retained `pi-subagents` background metadata and for read-only OpenCode child counts when a native resume record is available.
+
 ## [1.1.0] - 2027-01-01
 
 - Add Insight → Session Token History for locally stored Pi, Antigravity, and OpenCode sessions, including closed sessions. Pair it with Provider Usage in a two-column layout. Scale the stack segments proportionally to each chart's peak daily total; show reported input, output, cache reads, and cache writes without terminal polling or provider calls.

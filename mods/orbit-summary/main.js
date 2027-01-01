@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { agents, checking, nextCommand, openOverlay, panes, run, setBadge, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { agents, checking, nextCommand, openOverlay, panes, run, setBadge, setShared, settings, shared, spaces, terminals, theme, window } from "herdr";
 import {
   isPrivacyEnabled,
   maskAgentTitle,
@@ -285,7 +285,33 @@ export default class OrbitSummary extends View {
       .child(div().text_size(10).text_color(t.dim).truncate().child(sub));
   }
 
-  workerCard(t, a, accentColor, cx, unreadMap) {
+  subagentCardRows(t, a, terminalRows, snapshot) {
+    const parent = terminalRows.find((row) => row.address === a.address);
+    const counts = { running: 0, blocked: 0, done: 0, failed: 0, idle: 0, recorded: 0 };
+    // Herdr-owned terminals are reported separately from in-engine records.
+    for (const row of terminalRows) {
+      if (row.parent !== a.address) continue;
+      if (row.state === "finished") {
+        if (row.exit_code === 0) counts.done++;
+        else if (row.exit_code != null || row.signal != null) counts.failed++;
+        else counts.recorded++;
+      } else if (row.state === "live") {
+        if (row.status === "working") counts.running++;
+        else if (row.status === "blocked" || row.status === "error") counts.blocked++;
+        else if (row.status === "done") counts.done++;
+        else counts.idle++;
+      }
+    }
+    const caption = (group, counts) => {
+      const text = Object.entries(counts).flatMap(([key, n]) => n > 0 ? [`${n} ${key}`] : []).join(" · ");
+      return text ? [div().truncate().text_size(10.5).text_color(t.dim)
+        .tooltip(`${group} sub-agents: ${text}`).child(`${group} sub-agents: ${text}`)] : [];
+    };
+    const observed = snapshot && snapshot.app === a.app && snapshot.expires > Date.now() && snapshot.created === parent?.created_ms;
+    return [...caption("Herdr", counts), ...(observed ? caption(snapshot.source, snapshot.counts) : [])];
+  }
+
+  workerCard(t, a, accentColor, cx, unreadMap, terminalRows, engineChildren) {
     const privacy = isPrivacyEnabled();
     const pic = appIcon(a.program, 14, t);
     const pane = panes().find((p) => p.pane === a.pane);
@@ -332,6 +358,7 @@ export default class OrbitSummary extends View {
           .when(a.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900).flex_none()))
           .when(Boolean(elapsed), (el) => el.child(div().flex_none().child(elapsed)))
       )
+      .children(this.subagentCardRows(t, a, terminalRows, engineChildren[a.address]))
       .when(isBlocked && !askLoaded, (el) =>
         el.child(
           h_flex().px(8).py(6).gap(6).rounded(6).bg(`${t.blocked}14`).border_1().border_color(`${t.blocked}33`).items_center()
@@ -498,6 +525,8 @@ export default class OrbitSummary extends View {
     const t = theme();
     isPrivacyEnabled();
     const allAgents = agents();
+    const terminalRows = terminals();
+    const engineChildren = shared("orbit.session.subagents") ?? {};
     const unreadMap = this.syncUnread(allAgents, cx);
     const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
     const unreadCount = allAgents.filter(isUnread).length;
@@ -561,10 +590,10 @@ export default class OrbitSummary extends View {
 
     const visibleSections = [];
     if (blocked.length > 0) {
-      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, cx, unreadMap)), right: null });
+      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, cx, unreadMap, terminalRows, engineChildren)), right: null });
     }
     if (working.length > 0) {
-      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, cx, unreadMap)), right: null });
+      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, cx, unreadMap, terminalRows, engineChildren)), right: null });
     }
     if (gitDirty.length > 0) {
       visibleSections.push({
@@ -578,7 +607,7 @@ export default class OrbitSummary extends View {
       });
     }
     if (doneIdle.length > 0) {
-      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, cx, unreadMap)), right: null });
+      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, cx, unreadMap, terminalRows, engineChildren)), right: null });
     }
     const expandedIds = visibleSections.filter((s) => !this.foldedSections.has(s.id)).map((s) => s.id);
     const lastExpandedId = expandedIds[expandedIds.length - 1] ?? null;

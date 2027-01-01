@@ -17,7 +17,7 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
 - **Workflow-Agnostic Workspaces (`orbit-sidebar`):**
   - Pin important workspaces to the top and reorder by drag-and-drop (`space.move`).
   - Auto-detected colorful stack/kind icons from real folder contents (Python, TypeScript/JS, Go, Rust, PHP, Docker, Obsidian Vault, Data/Docs, Shell, etc.).
-  - Live nested agent & sub-agent tree monitor under each workspace (`ASK`, `DONE`, live spinner, foldable chevron).
+  - Live agent tree under each workspace (`ASK`, `DONE`, live spinner, foldable chevron). Active child terminals and background runs appear under their owning agent; Summary cards also show retained outcomes by source.
 - **Zero-Hardcode Quick Launch:**
   - Bookmark any folder (`☆` on hover or `+` folder picker) and drag-and-drop to reorder.
   - Default click opens a clean shell terminal (or focuses the open workspace).
@@ -59,6 +59,14 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
 | **Other engines** | Not tested or supported here. | Not implemented. |
 
 Provider names inside Pi are not separate engine integrations. For example, a Codex-backed model used through Pi is counted as **Pi** usage. Some providers report cache reads without a separate cache-write count; a native `0` does not prove that the provider never populated a cache.
+
+### Sub-agents in Workspaces and Summary
+
+- **Herdr:** Displays child terminals from the core's parent–child records. Only those terminals can be focused or peeked from the tree.
+- **Pi + `pi-subagents`:** Reads retained local background run metadata, matched to the exact parent Pi session file. This is an optional extension adapter, not a feature of Pi core. A Pi fork or clone is not counted as a sub-agent. Stale live status is shown as recorded rather than active. Other Pi extensions and runs without retained metadata are not covered.
+- **OpenCode:** Counts direct child sessions in the local read-only SQLite database when Herdr exposes a current native resume record with the exact parent session ID. A count is labeled recorded, not running. The query and identity checks are fixture-verified; an active OpenCode binding has not been verified in a live pane.
+
+Workspaces only lists active children (running, blocked, or queued as reported by the source). Finished, failed, idle, and recorded-only children are reported in the owning agent's Summary card rather than the tree. The panels show sources separately, without creating terminals, parsing terminal output, reading prompts, or inferring a parent from the working directory. Claude Code, Codex, and Antigravity sub-agent readers are not included.
 
 ## Quick Install
 

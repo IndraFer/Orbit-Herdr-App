@@ -451,25 +451,27 @@ export default class OrbitSidebar extends View {
     const privacy = isPrivacyEnabled();
     const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
     const families = new Map();
+    const savedChildren = shared("orbit.session.subagents") ?? {};
+    const now = Date.now();
+    const created = new Map(allTerminals.map((term) => [term.address, term.created_ms]));
     for (const k of allTerminals) {
       if (!k.parent || k.state !== "live") continue;
       if (!families.has(k.parent)) families.set(k.parent, []);
       families.get(k.parent).push(k);
     }
-    const collectKids = (parentAddr, depth = 0) => {
-      const kids = families.get(parentAddr) ?? [];
-      return kids.flatMap((k, i) => {
-        const status = listedSet.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "done" : k.status ?? "working");
-        return [{ term: k, status, depth, last: i === kids.length - 1 }, ...collectKids(k.address, depth + 1)];
-      });
-    };
-
     const nestedAddrs = new Set();
+    const activeKids = (parentAddr) => (families.get(parentAddr) ?? []).flatMap((term) => {
+      nestedAddrs.add(term.address);
+      const status = listedSet.get(term.address) ?? (term.status === "error" ? "blocked" : term.status);
+      const children = activeKids(term.address);
+      return status === "working" || status === "blocked" ? [{ term, status, children }] : children;
+    });
+    const collectKids = (kids, depth = 0) => kids.flatMap(({ term, status, children }, i) => [
+      { term, status, depth, last: i === kids.length - 1 }, ...collectKids(children, depth + 1),
+    ]);
     const kidMap = new Map();
     for (const a of spaceAgents) {
-      const kids = collectKids(a.address);
-      kidMap.set(a.address, kids);
-      for (const k of kids) nestedAddrs.add(k.term.address);
+      kidMap.set(a.address, collectKids(activeKids(a.address)));
     }
 
     const roots = spaceAgents
@@ -485,6 +487,8 @@ export default class OrbitSidebar extends View {
       const dispTitle = maskAgentTitle(rawTitle, a.address);
       const elapsed = a.since ? age(Date.now() - a.since) : "";
       const kids = kidMap.get(a.address) ?? [];
+      const snapshot = savedChildren[a.address];
+      const observed = snapshot && snapshot.app === a.app && snapshot.expires > now && snapshot.created === created.get(a.address) ? snapshot : null;
       const activeRow = a.focused || a.address === shownFocused;
       const unread = isUnread(a);
       const hovered = this.hoveredTreeAgent === a.address;
@@ -543,8 +547,29 @@ export default class OrbitSidebar extends View {
             .child(statusPill(t, kid.status))
         );
       }
+      if (observed) out.push(...this.engineChildRows(t, a.address, observed, privacy));
     }
     return out;
+  }
+
+  engineChildRows(t, address, observed, privacy) {
+    const labels = ["running", "queued"];
+    const total = labels.reduce((sum, key) => sum + (observed.counts[key] ?? 0), 0);
+    if (!total) return [];
+    const summary = labels.flatMap((key) => observed.counts[key] ? [`${observed.counts[key]} ${key}`] : []).join(" · ");
+    const examples = (observed.rows ?? []).filter((child) => labels.includes(child.status));
+    return [
+      h_flex().id(`sp-engine-children-${address}`).h(22).pl(30).pr(6).gap(5).items_center().flex_none()
+        .tooltip(`${observed.source}: ${summary}${total > examples.length && examples.length ? ` · ${examples.length} recent shown` : ""}`)
+        .child(div().text_size(10).text_color(t.dim).flex_none().child("↳"))
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(`${observed.source} · ${summary}`)),
+      ...examples.map((child, i) =>
+        h_flex().id(`sp-engine-child-${address}-${i}`).h(20).pl(42).pr(6).gap(5).items_center().flex_none()
+          .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted)
+            .child(privacy ? maskAlias("subagent", child.name) : child.name))
+          .child(div().flex_none().text_size(9.5).text_color(t.dim).child(child.status))
+      ),
+    ];
   }
 
   spaceRow(t, e, orderedList, allSpaces, isPinned, isFolded, unreadMap, cx) {
