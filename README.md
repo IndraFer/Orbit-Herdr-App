@@ -6,7 +6,7 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
 
 ![Orbit Open-Workspace with Active Session Context (demo data)](preview.png)
 
-[Social preview](assets/og-preview.png)
+[Social preview](assets/og-preview.png) · Previews use captured Orbit UI with demo workspace names and figures.
 
 > [!NOTE]
 > **Disclaimer:** This project is 100% AI-assisted and intended for personal and educational use. It is maintained as a side project in spare time, with no guarantees of ongoing support, updates, or production readiness.

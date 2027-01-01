@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 /orbit.json
+/.memorypedia/
 *.error
 mods/*/gpui-kit.d.ts
 mods/*/jsconfig.json
