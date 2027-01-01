@@ -2,6 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.2.1] - 2027-01-01
+
+- Extend the opt-in Antigravity CLI adapter with corroborated historical spawns from the bound parent session. Deduplicate against hook records and show the combined count as recorded in Summary only.
+
 ## [1.2.0] - 2027-01-01
 
 - Show active Herdr child terminals and `pi-subagents` background runs in Workspaces, with retained outcomes in Summary. Read OpenCode child counts from its local database when a matching native resume record is available.

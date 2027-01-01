@@ -6,13 +6,13 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import nodeProcess from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { agyConversationId, readAgyHistory } from "./agy-child-history.mjs";
 
 const process = /** @type {{argv: string[], execPath: string, ppid: number, getuid?: () => number, stdin: AsyncIterable<string> & {setEncoding: (encoding: string) => void}}} */ (/** @type {unknown} */ (nodeProcess));
 const names = { antigravity: "Antigravity", claude: "Claude Code", codex: "Codex" };
 /** @type {Record<string, Engine>} */
 const engines = { agy: "antigravity", antigravity: "antigravity", "antigravity-cli": "antigravity", claude: "claude", "claude-code": "claude", codex: "codex" };
 const token = /^[a-zA-Z0-9_-]{1,100}$/;
-const conversation = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const lease = 90000;
 const retention = 7 * 86400000;
 const maxInput = 2 * 1024 * 1024;
@@ -34,7 +34,7 @@ export function projectHook(engine, raw) {
   if (engine === "antigravity") {
     const { hookEventName, rootConversationId: root, conversationId: id } = raw;
     if (hookEventName !== "SessionStart" && hookEventName !== "PreInvocation") return null;
-    if (typeof root !== "string" || !conversation.test(root) || typeof id !== "string" || !conversation.test(id)) return null;
+    if (typeof root !== "string" || !agyConversationId.test(root) || typeof id !== "string" || !agyConversationId.test(id)) return null;
     return root === id ? { kind: "bind", root } : { kind: "recorded", root, id, name: "Sub-agent" };
   }
   const { hook_event_name: event, session_id: root, agent_id: id, agent_type: type } = raw;
@@ -129,6 +129,7 @@ export async function readHookChildren(path, engine, owner, active, now = Date.n
   if (!db) return null;
   try {
     const ownerKey = key(owner);
+    if (engine === "antigravity") return readAgyChildren(db, ownerKey, now);
     const data = db.prepare(`SELECT child.owner, child.kind, child.name, child.at, parent.at AS bound_at
       FROM roots AS parent JOIN children AS child ON child.engine=parent.engine AND child.root=parent.root
       WHERE parent.engine=? AND parent.owner=? AND parent.at>=? AND child.at>=?
@@ -139,7 +140,7 @@ export async function readHookChildren(path, engine, owner, active, now = Date.n
     for (const row of data) {
       const live = active && row.owner === ownerKey && typeof row.at === "number" && typeof row.bound_at === "number"
         && row.at >= row.bound_at && row.at <= now && now - row.at < lease;
-      const status = row.kind === "done" ? "done" : row.kind === "running" && live && engine !== "antigravity" ? "running" : "recorded";
+      const status = row.kind === "done" ? "done" : row.kind === "running" && live ? "running" : "recorded";
       result.counts[status] = (result.counts[status] ?? 0) + 1;
       if (status === "running" && result.rows.length < 4) {
         const name = typeof row.name === "string" && /^[\w.:-]{1,48}$/.test(row.name) ? row.name : "Sub-agent";
@@ -148,6 +149,21 @@ export async function readHookChildren(path, engine, owner, active, now = Date.n
     }
     return result;
   } finally { db.close(); }
+}
+
+/** @param {NonNullable<Awaited<ReturnType<typeof journal>>>} db @param {string} owner @param {number} now @returns {HookChildren | null} */
+function readAgyChildren(db, owner, now) {
+  const binding = db.prepare("SELECT root FROM roots WHERE engine='antigravity' AND owner=? AND at>=?");
+  const parent = binding.get(owner, now - retention)?.root;
+  if (typeof parent !== "string" || !agyConversationId.test(parent)) return null;
+  const ids = readAgyHistory(parent);
+  const observed = db.prepare("SELECT id FROM children WHERE engine='antigravity' AND root=? AND at>=?")
+    .all(parent, now - retention);
+  for (const { id } of observed) {
+    if (typeof id === "string" && agyConversationId.test(id)) ids.add(id.toLowerCase());
+  }
+  if (!ids.size || binding.get(owner, now - retention)?.root !== parent) return null;
+  return { source: names.antigravity, counts: { recorded: ids.size }, rows: [] };
 }
 
 /** @param {Engine} engine */

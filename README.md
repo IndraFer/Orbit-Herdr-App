@@ -1,4 +1,4 @@
-# Orbit Herdr — Orbit Open-Workspace (`v1.2.0`)
+# Orbit Herdr — Orbit Open-Workspace (`v1.2.1`)
 
 A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
 
@@ -81,11 +81,13 @@ Review the snippet and merge it into the appropriate workspace file; do not repl
 
 | Engine | Workspace file | What Orbit can show |
 | --- | --- | --- |
-| [Antigravity CLI](https://antigravity.google/docs/cli/hooks/) | `.agents/hooks.json` | The root conversation's observed descendants as `recorded` in Summary. Start `agy --no-server` so the hooks can be attributed to the local terminal process. No immediate-parent or live status claim. |
+| [Antigravity CLI](https://antigravity.google/docs/cli/hooks/) | `.agents/hooks.json` | The bound root conversation's observed descendants and corroborated historical spawns as `recorded` in Summary. Start `agy --no-server` so the hooks can be attributed to the local terminal process. No live status or swarm grouping. |
 | [Claude Code](https://code.claude.com/docs/en/hooks) | `.claude/settings.local.json` | Direct children of the bound session. A recent start can appear in Workspaces while the parent is working or blocked; a stop is shown in Summary, not as proof that the task succeeded. Does not include experimental Agent Teams. |
 | [Codex CLI](https://developers.openai.com/codex/hooks) | `.codex/hooks.json` | The same direct-child event policy as Claude Code. Requires a version with the documented `SubagentStart` and `SubagentStop` hooks. Does not attach to a separate App Server. |
 
 Orbit matches the engine process seen by the hook to the terminal's foreground PID and process start time, then uses the exact native session ID from the latest binding event. If it cannot verify both, it shows nothing. A session switch that emits no binding event is not observable until the next hook that identifies the new session. Detached servers, remote engines, nested terminals, and launchers whose foreground process is not the engine may not be readable. Unconfirmed starts age out of Workspaces rather than staying `running` indefinitely.
+
+For Antigravity CLI, the hook must first identify the active root conversation. Orbit then checks that parent's local `transcript_full.jsonl` (up to 16 MiB) for successful `invoke_subagent` results with matching child artifacts. It merges those child IDs with hook records, counting each child once, including supported spawns that predate hook setup. Only an aggregate count reaches Summary. If the history is missing, too large, or uses an unrecognized format, Orbit falls back to hook records. The transcript format is experimental; the parser was checked against retained logs from `agy` 1.6.7.
 
 Hooks receive engine-defined event payloads, but the recorder stores only process/session identifiers, agent type, event status, and time in a local private journal under `~/.cache/orbit-herdr/subagents-v1/`. It does not retain prompts, responses, or transcript paths. The journal is bounded and pruned on new events. Remove the hook entries to turn off recording. These three adapters were tested with native-format fixtures through the actual recorder and panel snapshot helper; live engine-to-Herdr compatibility is not yet confirmed.
 
