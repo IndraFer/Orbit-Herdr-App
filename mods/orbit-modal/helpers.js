@@ -1,6 +1,6 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, exec, focused, hc, panes, run, setShared, shared, spaces, window } from "herdr";
+import { agents, exec, focused, hc, panes, run, shared, spaces, window } from "herdr";
 
 export function age(ms) {
   const m = Math.floor(Math.max(0, ms) / 60000);
@@ -95,47 +95,6 @@ export function formatUsd(val) {
   const sign = n < 0 ? "-" : "";
   const [intPart, decPart] = Math.abs(n).toFixed(2).split(".");
   return `${sign}$${intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${decPart}`;
-}
-
-// ── Unread agents helpers ───────────────────────────────────────────────────
-
-export function getUnreadAgentsMap() {
-  const raw = shared("orbit.agents.unread");
-  const out = new Map();
-  if (!raw) return out;
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      if (typeof item === "string" && item) out.set(item, true);
-      else if (item && typeof item === "object" && item.address) out.set(item.address, item);
-    }
-  } else if (typeof raw === "object") {
-    for (const [k, v] of Object.entries(raw)) {
-      if (v) out.set(k, v);
-    }
-  }
-  return out;
-}
-
-export function markAgentRead(address) {
-  if (!address) return;
-  const raw = shared("orbit.agents.unread");
-  if (!raw) return;
-  if (Array.isArray(raw)) {
-    setShared(
-      "orbit.agents.unread",
-      raw.filter((item) => (typeof item === "string" ? item !== address : item?.address !== address))
-    );
-  } else if (typeof raw === "object") {
-    const next = { ...raw };
-    delete next[address];
-    setShared("orbit.agents.unread", next);
-  }
-}
-
-export function markAllAgentsRead() {
-  const raw = shared("orbit.agents.unread");
-  if (!raw) return;
-  setShared("orbit.agents.unread", Array.isArray(raw) ? [] : {});
 }
 
 // ── Workspace & viewer helpers ──────────────────────────────────────────────

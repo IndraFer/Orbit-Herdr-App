@@ -8,13 +8,9 @@ import {
   maskPath,
   maskProject,
   maskPrompt,
-  pruneUnreadMap,
   readAgentAsk,
-  readUnreadMap,
   scanAllGit,
   sendQuickReply,
-  toggleAgentUnread,
-  writeUnreadMap,
 } from "./scanner.js";
 
 function age(ms) {
@@ -71,8 +67,6 @@ export default class OrbitSummary extends View {
     this.lastAskSig = "";
     this.askPollScheduled = false;
     this.panelHeight = 800;
-    this.prevAgentStatus = new Map();
-    this.pruneQueued = false;
     this.lastCountsSig = "";
     this.countsQueued = false;
     try {
@@ -83,9 +77,6 @@ export default class OrbitSummary extends View {
     }
 
     if (checking()) return;
-    if (shared("orbit.agents.unread") == null) {
-      writeUnreadMap(readUnreadMap());
-    }
     this.refreshAsks(cx);
     this.refreshGit(cx, true);
     cx.timer.every(1500, (cx) => {
@@ -136,19 +127,6 @@ export default class OrbitSummary extends View {
     });
     this.replyInput.focus();
     cx.notify();
-  }
-
-  syncUnread(allAgents, cx) {
-    const { map, changed } = pruneUnreadMap(allAgents, this.prevAgentStatus);
-    if (changed && !checking() && !this.pruneQueued) {
-      this.pruneQueued = true;
-      cx.timer.after(0, () => {
-        this.pruneQueued = false;
-        writeUnreadMap(map);
-        this.publishCounts(map);
-      });
-    }
-    return map;
   }
 
   answerAgent(a, payloadText, displayAnswer, cx, keys = null) {
@@ -253,20 +231,17 @@ export default class OrbitSummary extends View {
     });
   }
 
-  publishCounts(unreadMapOverride = null) {
+  publishCounts() {
     const live = agents();
-    const unreadMap = unreadMapOverride ?? readUnreadMap();
     const asks = live.filter((a) => a.status === "blocked").length;
     const done = live.filter((a) => a.status === "done").length;
-    const unread = live.filter((a) => a.status !== "blocked" && Boolean(unreadMap[a.address])).length;
-    const attentionAgents = live.filter((a) => a.status === "blocked" || a.status === "done" || Boolean(unreadMap[a.address])).length;
     const gitRepos = Object.values(this.gitMap);
     const gitDirty = gitRepos.filter((g) => g.needsAttention).length;
     const prCount = gitRepos.reduce((sum, g) => sum + (g.prs?.length ?? 0), 0);
     const issueCount = gitRepos.reduce((sum, g) => sum + (g.issues?.length ?? 0), 0);
-    this.lastCountsSig = `${asks}:${done}:${unread}:${gitDirty}:${prCount}:${issueCount}`;
+    this.lastCountsSig = `${asks}:${done}:${gitDirty}:${prCount}:${issueCount}`;
     if (!checking()) {
-      setShared("orbit.inbox.counts", { asks, done, unread, git: gitDirty, prs: prCount, issues: issueCount, total: attentionAgents + gitDirty });
+      setShared("orbit.inbox.counts", { asks, done, git: gitDirty, prs: prCount, issues: issueCount, total: asks + done + gitDirty });
     }
     const badge = asks > 0 ? String(asks) : null;
     if (badge !== this.lastBadge) {
@@ -311,7 +286,7 @@ export default class OrbitSummary extends View {
     return [...caption("Herdr", counts), ...(observed ? caption(snapshot.source, snapshot.counts) : [])];
   }
 
-  workerCard(t, a, accentColor, cx, unreadMap, terminalRows, engineChildren) {
+  workerCard(t, a, accentColor, terminalRows, engineChildren) {
     const privacy = isPrivacyEnabled();
     const pic = appIcon(a.program, 14, t);
     const pane = panes().find((p) => p.pane === a.pane);
@@ -323,8 +298,6 @@ export default class OrbitSummary extends View {
     const dispLabel = maskAgentTitle(label, a.address);
     const ask = this.asksMap[a.address];
     const isBlocked = a.status === "blocked";
-    const unread = !isBlocked && Boolean(unreadMap[a.address]);
-    const canToggleUnread = a.status === "done" || a.status === "idle";
     const statusLabel = isBlocked ? (ask?.kind === "APPROVAL" ? "APPROVAL" : "NEEDS YOU") : a.status === "working" ? "WORKING" : a.status === "done" ? "DONE" : "IDLE";
     const elapsed = a.since ? age(Date.now() - a.since) : "";
     const sending = this.sendingAddr === a.address;
@@ -333,19 +306,12 @@ export default class OrbitSummary extends View {
     const options = isBlocked && askLoaded ? (ask.options ?? []) : [];
 
     return v_flex().id(`sum-card-${a.address}`).p(9).gap(6).rounded(8).bg(t.surface).flex_none()
-      .border_1().border_color(isBlocked ? `${t.blocked}66` : unread ? `${t.accent}66` : t.border)
+      .border_1().border_color(isBlocked ? `${t.blocked}66` : t.border)
       .child(
         h_flex().gap(6).items_center()
           .when(Boolean(pic), (el) => el.child(pic))
           .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(dispProject))
           .when(sending, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900)))
-          .when(unread, (el) =>
-            el.child(
-              h_flex().h(17).px(5).rounded(4).items_center().flex_none().text_size(9.5).font_bold()
-                .bg(`${t.accent}24`).text_color(t.accent)
-                .child("UNREAD")
-            )
-          )
           .child(
             h_flex().h(17).px(5).rounded(4).items_center().flex_none().text_size(9.5).font_bold()
               .bg(`${accentColor}22`).text_color(accentColor)
@@ -404,22 +370,6 @@ export default class OrbitSummary extends View {
                 .hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.toggleInlineReply(a.address, cx))
                 .child(showingInput ? "Cancel" : "Reply")
-            )
-          )
-          .when(canToggleUnread, (el) =>
-            el.child(
-              div().id(`sum-unread-${a.address}`).px(7).py(2).rounded(5)
-                .bg(unread ? `${t.accent}22` : t.raised)
-                .text_size(10.5)
-                .text_color(unread ? t.accent : t.muted)
-                .cursor_pointer()
-                .hover((s) => s.bg(t.hover).text_color(t.foreground))
-                .on_click((_e, cx) => {
-                  toggleAgentUnread(a.address);
-                  this.publishCounts();
-                  cx.notify();
-                })
-                .child(unread ? "Mark Read" : "Mark Unread")
             )
           )
           .child(
@@ -527,14 +477,11 @@ export default class OrbitSummary extends View {
     const allAgents = agents();
     const terminalRows = terminals();
     const engineChildren = shared("orbit.session.subagents") ?? {};
-    const unreadMap = this.syncUnread(allAgents, cx);
-    const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
-    const unreadCount = allAgents.filter(isUnread).length;
     const blocked = allAgents.filter((a) => a.status === "blocked");
     const working = allAgents.filter((a) => a.status === "working");
     const doneIdle = allAgents
       .filter((a) => a.status === "done" || a.status === "idle")
-      .sort((a, b) => Number(isUnread(b)) - Number(isUnread(a)) || Number(b.status === "done") - Number(a.status === "done") || b.seq - a.seq);
+      .sort((a, b) => Number(b.status === "done") - Number(a.status === "done") || b.seq - a.seq);
 
     if (!checking()) {
       const askSig = allAgents
@@ -561,12 +508,12 @@ export default class OrbitSummary extends View {
 
     if (!checking()) {
       const doneCount = allAgents.filter((a) => a.status === "done").length;
-      const countsSig = `${blocked.length}:${doneCount}:${unreadCount}:${gitDirty.length}:${prCount}:${issueCount}`;
+      const countsSig = `${blocked.length}:${doneCount}:${gitDirty.length}:${prCount}:${issueCount}`;
       if (countsSig !== this.lastCountsSig && !this.countsQueued) {
         this.countsQueued = true;
         cx.timer.after(0, () => {
           this.countsQueued = false;
-          this.publishCounts(unreadMap);
+          this.publishCounts();
         });
       }
     }
@@ -579,7 +526,7 @@ export default class OrbitSummary extends View {
       return div().flex_1().h(4).rounded(2).bg(filled ? t.accent : t.raised);
     });
 
-    const inboxCount = allAgents.filter((a) => a.status === "blocked" || a.status === "done" || isUnread(a)).length;
+    const inboxCount = blocked.length + allAgents.filter((a) => a.status === "done").length;
     const quotaVal = quota?.lowest ? `${quota.lowest.remainingPct}%` : "—";
     const quotaSub = quota?.lowest ? quota.lowest.label : "checking quota";
     const quotaColor = quota?.lowest
@@ -590,10 +537,10 @@ export default class OrbitSummary extends View {
 
     const visibleSections = [];
     if (blocked.length > 0) {
-      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, cx, unreadMap, terminalRows, engineChildren)), right: null });
+      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, terminalRows, engineChildren)), right: null });
     }
     if (working.length > 0) {
-      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, cx, unreadMap, terminalRows, engineChildren)), right: null });
+      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, terminalRows, engineChildren)), right: null });
     }
     if (gitDirty.length > 0) {
       visibleSections.push({
@@ -607,7 +554,7 @@ export default class OrbitSummary extends View {
       });
     }
     if (doneIdle.length > 0) {
-      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, cx, unreadMap, terminalRows, engineChildren)), right: null });
+      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, terminalRows, engineChildren)), right: null });
     }
     const expandedIds = visibleSections.filter((s) => !this.foldedSections.has(s.id)).map((s) => s.id);
     const lastExpandedId = expandedIds[expandedIds.length - 1] ?? null;
@@ -615,17 +562,13 @@ export default class OrbitSummary extends View {
 
     const headline = blocked.length > 0
       ? `${blocked.length} ${blocked.length === 1 ? "item" : "items"} waiting for you`
-      : unreadCount > 0
-        ? `${unreadCount} unread ${unreadCount === 1 ? "agent" : "agents"} to review`
-        : working.length > 0
-          ? `${working.length} ${working.length === 1 ? "agent" : "agents"} working`
-          : "All agents standing by";
+      : working.length > 0
+        ? `${working.length} ${working.length === 1 ? "agent" : "agents"} working`
+        : "All agents standing by";
 
-    const heroSub = `${unreadCount > 0 ? `${unreadCount} unread · ` : ""}${gitDirty.length} ${gitDirty.length === 1 ? "repo" : "repos"} changed · ${prCount} PRs · ${issueCount} issues`;
-    const workersSub = unreadCount > 0 ? `${activeWorkers} active · ${unreadCount} unread` : `${activeWorkers} active`;
-    const needsSub = blocked.length
-      ? (unreadCount > 0 ? `answer below · ${unreadCount} unread` : "answer below")
-      : (unreadCount > 0 ? `${unreadCount} unread` : "all clear");
+    const heroSub = `${gitDirty.length} ${gitDirty.length === 1 ? "repo" : "repos"} changed · ${prCount} PRs · ${issueCount} issues`;
+    const workersSub = `${activeWorkers} active`;
+    const needsSub = blocked.length ? "answer below" : "all clear";
 
     return v_flex().id("orbit-summary-root").size_full().min_h(0).bg(t.background)
       .on_size_change(({ height }, cx) => {

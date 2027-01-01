@@ -2,6 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.2.2] - 2027-01-01
+
+- Remove manual read/unread actions and badges from Workspaces, Agents, and Summary. Keep native agent status, Inbox, and sub-agent summaries.
+
 ## [1.2.1] - 2027-01-01
 
 - Extend the opt-in Antigravity CLI adapter with corroborated historical spawns from the bound parent session. Deduplicate against hook records and show the combined count as recorded in Summary only.

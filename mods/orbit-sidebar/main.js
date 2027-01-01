@@ -13,29 +13,20 @@ import {
   maskFolderPath,
   maskProject,
   normalizePath,
-  pruneUnreadMap,
   readStorage,
-  readUnreadMap,
   rememberWidth,
   spaceFolder,
-  toggleAgentUnread,
-  writeUnreadMap,
 } from "./sidebar-util.js";
 import { detectFolderBadge, fallbackBadge } from "./stack-detect.js";
 import { QuotaWidget } from "./quota.js";
 import { activeContext, CONTEXT_CARD, contextBarWidths, contextPanelHeight } from "./active-context.js";
 
-function agentPriority(status, isUnread) {
-  if (status === "blocked") return 5;
-  if (isUnread) return 4;
+function agentPriority(status) {
+  if (status === "blocked") return 4;
   if (status === "done") return 3;
   if (status === "working") return 2;
   if (status === "idle") return 1;
   return 0;
-}
-
-function unreadBadge(t) {
-  return h_flex().h(16).px(5).rounded(4).bg(`${t.accent}26`).text_color(t.accent).text_size(9.5).font_bold().flex_none().items_center().child("UNREAD");
 }
 
 function icon(name, size) {
@@ -154,14 +145,11 @@ export default class OrbitSidebar extends View {
     this.hoveredSpace = null;
     this.hoveredQl = null;
     this.hoveredAgent = null;
-    this.hoveredTreeAgent = null;
     this.pressed = null;
     this.over = null;
     this.pressedQl = null;
     this.overQl = null;
     this.qlRev = shared("orbit.quicklaunch.rev") ?? 0;
-    this.prevAgentStatus = new Map();
-    this.pruneQueued = false;
 
     try { this.pinnedSpaces = JSON.parse(readStorage("orbit.spaces.pinned", "pm.spaces.pinned", "[]")); } catch { this.pinnedSpaces = []; }
     if (!Array.isArray(this.pinnedSpaces)) this.pinnedSpaces = [];
@@ -178,26 +166,11 @@ export default class OrbitSidebar extends View {
       return;
     }
     if (checking()) return;
-    if (shared("orbit.agents.unread") == null) {
-      writeUnreadMap(readUnreadMap());
-    }
     if (this.part === "spaces") {
       this.publishQuickLaunch();
     } else if (this.part === "agents") {
       cx.timer.every(30000, (cx) => { if (window()?.visible && agents().length) cx.notify(); });
     }
-  }
-
-  syncUnread(allAgents, cx) {
-    const { map, changed } = pruneUnreadMap(allAgents, this.prevAgentStatus);
-    if (changed && !checking() && !this.pruneQueued) {
-      this.pruneQueued = true;
-      cx.timer.after(0, () => {
-        this.pruneQueued = false;
-        writeUnreadMap(map);
-      });
-    }
-    return map;
   }
 
   savePinned() {
@@ -446,10 +419,9 @@ export default class OrbitSidebar extends View {
     if (targetIdx !== -1) run("space.move", { id: fromId, index: targetIdx + 1 });
   }
 
-  spaceAgentTreeRows(t, spaceAgents, allPanes, allTerminals, listedSet, unreadMap) {
+  spaceAgentTreeRows(t, spaceAgents, allPanes, allTerminals, listedSet) {
     if (!spaceAgents.length) return [];
     const privacy = isPrivacyEnabled();
-    const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
     const families = new Map();
     const savedChildren = shared("orbit.session.subagents") ?? {};
     const now = Date.now();
@@ -476,7 +448,7 @@ export default class OrbitSidebar extends View {
 
     const roots = spaceAgents
       .filter((a) => !nestedAddrs.has(a.address))
-      .sort((a, b) => agentPriority(b.status, isUnread(b)) - agentPriority(a.status, isUnread(a)) || b.seq - a.seq);
+      .sort((a, b) => agentPriority(b.status) - agentPriority(a.status) || b.seq - a.seq);
 
     const shownFocused = focused()?.terminal;
     const out = [];
@@ -491,44 +463,23 @@ export default class OrbitSidebar extends View {
       const owner = terminalsByAddress.get(a.address);
       const observed = snapshot && snapshot.app === a.app && snapshot.expires > now && snapshot.created === owner?.created_ms && snapshot.pid === owner?.foreground?.pid ? snapshot : null;
       const activeRow = a.focused || a.address === shownFocused;
-      const unread = isUnread(a);
-      const hovered = this.hoveredTreeAgent === a.address;
 
       out.push(
         h_flex().id(`sp-ag-${a.address}`).h(26).pl(20).pr(6).gap(6).rounded(6).items_center().flex_none().cursor_pointer()
           .when(activeRow, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
-          .tooltip(`${a.program?.name || "Agent"} · ${dispTitle} (${a.status}${unread ? " · unread" : ""})${kids.length ? ` · +${kids.length} sub-agent` : ""}`)
-          .on_hover((over, cx) => {
-            if (over) this.hoveredTreeAgent = a.address;
-            else if (this.hoveredTreeAgent === a.address) this.hoveredTreeAgent = null;
-            cx.notify();
-          })
+          .tooltip(`${a.program?.name || "Agent"} · ${dispTitle} (${a.status})${kids.length ? ` · +${kids.length} sub-agent` : ""}`)
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().w(1.5).h(14).rounded(1).flex_none().bg(unread ? t.accent : (t[a.status] ?? t.border)))
+          .child(div().w(1.5).h(14).rounded(1).flex_none().bg(t[a.status] ?? t.border))
           .when(Boolean(pic), (el) => el.child(pic))
           .child(
             div().flex_1().min_w(0).truncate().text_size(11.5)
-              .text_color(unread ? t.foreground : (a.status === "idle" && !activeRow ? t.dim : t.foreground))
-              .when(unread, (el) => el.font_semibold())
+              .text_color(a.status === "idle" && !activeRow ? t.dim : t.foreground)
               .child(dispTitle)
           )
-          .when(!hovered && kids.length > 0, (el) => el.child(div().px(4).py(0.5).rounded(4).bg(t.raised).text_size(9.5).text_color(t.muted).flex_none().child(`+${kids.length}`)))
-          .when(!hovered && Boolean(elapsed), (el) => el.child(div().text_size(10).text_color(t.dim).flex_none().child(elapsed)))
-          .when(hovered && a.status !== "blocked", (el) =>
-            el.child(
-              div().id(`sp-ag-unread-${a.address}`).px(5).py(1).rounded(4).bg(unread ? `${t.accent}26` : t.raised)
-                .text_size(9.5).font_medium().text_color(unread ? t.accent : t.muted).flex_none()
-                .hover((s) => s.bg(t.selected).text_color(t.foreground))
-                .tooltip(unread ? "Mark read" : "Mark unread")
-                .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-                .on_click((_e, cx) => { cx.stop_propagation(); toggleAgentUnread(a.address); cx.notify(); })
-                .child(unread ? "Mark read" : "Mark unread")
-            )
-          )
-          .when(!hovered || a.status === "blocked", (el) =>
-            el.child(unread ? unreadBadge(t) : statusPill(t, a.status))
-          )
+          .when(kids.length > 0, (el) => el.child(div().px(4).py(0.5).rounded(4).bg(t.raised).text_size(9.5).text_color(t.muted).flex_none().child(`+${kids.length}`)))
+          .when(Boolean(elapsed), (el) => el.child(div().text_size(10).text_color(t.dim).flex_none().child(elapsed)))
+          .child(statusPill(t, a.status))
       );
 
       for (const kid of kids) {
@@ -573,7 +524,7 @@ export default class OrbitSidebar extends View {
     ];
   }
 
-  spaceRow(t, e, orderedList, allSpaces, isPinned, isFolded, unreadMap, cx) {
+  spaceRow(t, e, orderedList, allSpaces, isPinned, isFolded) {
     const s = e.space;
     const g = e.git;
     const badge = this.badges[e.folder] ?? fallbackBadge(s.name);
@@ -660,10 +611,9 @@ export default class OrbitSidebar extends View {
                   cx.notify();
                 })
                 .children(
-                  e.agents.slice(0, 4).map((a) => {
-                    const isUn = a.status !== "blocked" && Boolean(unreadMap[a.address]);
-                    return div().size(6).rounded(2).bg(isUn ? t.accent : (t[a.status] ?? t.dim)).opacity(!isUn && a.status === "idle" ? 0.45 : 1);
-                  })
+                  e.agents.slice(0, 4).map((a) =>
+                    div().size(6).rounded(2).bg(t[a.status] ?? t.dim).opacity(a.status === "idle" ? 0.45 : 1)
+                  )
                 )
                 .child(svg(`mods/workspace-chrome/chevron-${isFolded ? "right" : "down"}.svg`).size(10).text_color(t.dim))
             )
@@ -708,7 +658,6 @@ export default class OrbitSidebar extends View {
     const allPanes = panes();
     const allAgents = agents();
     const allTerminals = terminals();
-    const unreadMap = this.syncUnread(allAgents, cx);
     const listedSet = new Map(allAgents.map((a) => [a.address, a.status]));
     const gitMap = shared("orbit.git.map") ?? {};
 
@@ -771,11 +720,11 @@ export default class OrbitSidebar extends View {
     const rows = [];
 
     const pushSpaceWithAgents = (e, isPinned) => {
-      const hasUrgent = e.agents.some((a) => a.status === "blocked" || Boolean(unreadMap[a.address]));
+      const hasUrgent = e.agents.some((a) => a.status === "blocked");
       const isFolded = !hasUrgent && this.foldedSpaceAgents.has(e.space.id);
-      rows.push(this.spaceRow(t, e, orderedList, allSpaces, isPinned, isFolded, unreadMap, cx));
+      rows.push(this.spaceRow(t, e, orderedList, allSpaces, isPinned, isFolded));
       if (!isFolded && e.agents.length > 0) {
-        rows.push(...this.spaceAgentTreeRows(t, e.agents, allPanes, allTerminals, listedSet, unreadMap));
+        rows.push(...this.spaceAgentTreeRows(t, e.agents, allPanes, allTerminals, listedSet));
       }
     };
 
@@ -937,11 +886,9 @@ export default class OrbitSidebar extends View {
       );
   }
 
-  renderAgents(t, narrow, cx) {
+  renderAgents(t, narrow) {
     isPrivacyEnabled();
     const list = [...agents()];
-    const unreadMap = this.syncUnread(list, cx);
-    const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
     const now = Date.now();
     let dirty = false;
     for (const a of list) {
@@ -955,7 +902,7 @@ export default class OrbitSidebar extends View {
 
     list.sort((a, b) =>
       Number(b.pinned) - Number(a.pinned)
-      || agentPriority(b.status, isUnread(b)) - agentPriority(a.status, isUnread(a))
+      || agentPriority(b.status) - agentPriority(a.status)
       || (this.changed[b.address]?.at ?? 0) - (this.changed[a.address]?.at ?? 0)
       || b.seq - a.seq
     );
@@ -966,19 +913,17 @@ export default class OrbitSidebar extends View {
         .child(
           v_flex().id("orbit-agents-rail").flex_1().min_h(0).items_center().gap(3).overflow_y_scrollbar().mode("hover")
             .children(list.map((a, i) => {
-              const unread = isUnread(a);
               return h_flex().id(`ra-${a.address}`).w(36).h(26).px(2).gap(3).rounded(6).items_center().justify_center().cursor_pointer()
                 .when(a.focused, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-                .tooltip(`${maskProject(a.space_name || "Workspace")} · ${maskAgentTitle(a.tab_name || a.program?.name, a.address)} (${a.status}${unread ? " · unread" : ""})`)
+                .tooltip(`${maskProject(a.space_name || "Workspace")} · ${maskAgentTitle(a.tab_name || a.program?.name, a.address)} (${a.status})`)
                 .on_click(() => run("pane.focus", { pane: a.pane }))
                 .child(appIcon(a.program, 14, t) ?? div().text_size(11).text_color(t.muted).child(String(i + 1)))
-                .child(unread ? div().size(6).rounded_full().bg(t.accent).flex_none() : statusDot(t, a.status, 6));
+                .child(statusDot(t, a.status, 6));
             }))
         );
     }
 
     const needs = list.filter((a) => a.status === "blocked").length;
-    const unreadCount = list.filter(isUnread).length;
     const allPanes = panes();
     const rows = list.map((a) => {
       const pic = appIcon(a.program, 14, t);
@@ -989,12 +934,11 @@ export default class OrbitSidebar extends View {
       const label = a.pane_name || (rawTab && !/^\d+$/.test(rawTab) ? rawTab : "") || a.program?.name || a.address;
       const dispProject = maskProject(project);
       const dispLabel = maskAgentTitle(label, a.address);
-      const unread = isUnread(a);
       const hovered = this.hoveredAgent === a.address;
       const elapsed = age(now - (this.changed[a.address]?.at ?? now));
       return h_flex().id(`orbit-ag-${a.address}`).h(29).px(8).gap(6).rounded(7).flex_none().items_center().cursor_pointer()
         .when(a.focused, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-        .tooltip(`${dispProject} · ${dispLabel} (${a.status}${unread ? " · unread" : ""})`)
+        .tooltip(`${dispProject} · ${dispLabel} (${a.status})`)
         .on_hover((over, cx) => {
           if (over) this.hoveredAgent = a.address;
           else if (this.hoveredAgent === a.address) this.hoveredAgent = null;
@@ -1006,22 +950,10 @@ export default class OrbitSidebar extends View {
           h_flex().flex_1().min_w(0).gap(4).items_center()
             .child(
               div().min_w(0).max_w(105).truncate().text_size(12.5)
-                .text_color(unread ? t.foreground : (a.status === "idle" && !a.focused ? t.muted : t.foreground))
-                .when(unread, (el) => el.font_semibold())
+                .text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground)
                 .child(dispProject)
             )
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`· ${dispLabel}`))
-        )
-        .when(hovered && a.status !== "blocked", (el) =>
-          el.child(
-            div().id(`orbit-unread-${a.address}`).px(5).py(1).rounded(4).bg(unread ? `${t.accent}26` : t.raised)
-              .text_size(9.5).font_medium().text_color(unread ? t.accent : t.muted).flex_none()
-              .hover((s) => s.bg(t.selected).text_color(t.foreground))
-              .tooltip(unread ? "Mark read" : "Mark unread")
-              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-              .on_click((_e, cx) => { cx.stop_propagation(); toggleAgentUnread(a.address); cx.notify(); })
-              .child(unread ? "Mark read" : "Mark unread")
-          )
         )
         .when(hovered, (el) =>
           el.child(
@@ -1037,9 +969,7 @@ export default class OrbitSidebar extends View {
           el.child(
             a.status === "blocked"
               ? h_flex().h(17).px(5).rounded(4).bg(`${t.blocked}26`).text_color(t.blocked).text_size(10).font_semibold().flex_none().items_center().child("Ask")
-              : unread
-                ? unreadBadge(t)
-                : statusDot(t, a.status, 7)
+              : statusDot(t, a.status, 7)
           )
         );
     });
@@ -1053,7 +983,6 @@ export default class OrbitSidebar extends View {
               .child("Agents")
               .when(list.length > 0, (el) => el.child(div().text_color(t.dim).child(String(list.length))))
               .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`${needs} ask`)))
-              .when(unreadCount > 0, (el) => el.child(div().text_color(t.accent).child(`${unreadCount} unread`)))
           )
       )
       .when(list.length === 0, (el) =>
@@ -1289,7 +1218,7 @@ export default class OrbitSidebar extends View {
     switch (this.part) {
       case "top": return this.renderTop(t, narrow, window()?.platform === "macos", width);
       case "quota": return this.quota ? this.quota.render(t, narrow, cx) : div().size_full();
-      case "agents": return this.renderAgents(t, narrow, cx);
+      case "agents": return this.renderAgents(t, narrow);
       case "context": return this.renderActiveContext(t, narrow, width, cx);
       case "foot": return this.renderFoot(t, narrow);
       default: return this.renderSpaces(t, narrow, window()?.platform === "macos", width, cx);

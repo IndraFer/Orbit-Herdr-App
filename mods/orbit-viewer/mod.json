@@ -1,6 +1,6 @@
 {
   "name": "orbit-viewer",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Orbit Open-Workspace file editor & Markdown viewer (Preview | Source) with Cmd+S atomic save, dirty tracking, revert, jump-to-line, and privacy mode.",
   "place": "none",
   "focusable": true

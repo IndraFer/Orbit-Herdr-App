@@ -1,4 +1,4 @@
-import { appHome, checking, exec, hc, readTextFile, setShared, shared } from "herdr";
+import { appHome, exec, hc, readTextFile, shared } from "herdr";
 
 const AT_ONCE = 4;
 
@@ -483,80 +483,4 @@ export function maskAgentTitle(title, fallbackKey = "") {
 export function maskPrompt(text) {
   if (!isPrivacyEnabled()) return text ?? "";
   return "[Hidden in Privacy Mode]";
-}
-
-// --- Mark Agent Unread (shared "orbit.agents.unread": map of address -> timestamp) ---
-const UNREAD_KEY = "orbit.agents.unread";
-
-export function readUnreadMap() {
-  const cur = shared(UNREAD_KEY);
-  if (cur && typeof cur === "object" && !Array.isArray(cur)) return cur;
-  try {
-    const raw = localStorage.getItem(UNREAD_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-    }
-  } catch {}
-  return {};
-}
-
-export function writeUnreadMap(next) {
-  if (checking()) return;
-  const clean = next && typeof next === "object" && !Array.isArray(next) ? next : {};
-  setShared(UNREAD_KEY, clean);
-  try {
-    localStorage.setItem(UNREAD_KEY, JSON.stringify(clean));
-  } catch {}
-}
-
-export function toggleAgentUnread(address) {
-  if (!address || checking()) return false;
-  const cur = readUnreadMap();
-  const next = { ...cur };
-  let isNowUnread = false;
-  if (next[address]) {
-    delete next[address];
-  } else {
-    next[address] = Date.now();
-    isNowUnread = true;
-  }
-  writeUnreadMap(next);
-  return isNowUnread;
-}
-
-export function pruneUnreadMap(allAgents, prevStatusMap) {
-  const cur = readUnreadMap();
-  const liveByAddr = new Map((allAgents ?? []).map((a) => [a.address, a]));
-  let changed = false;
-  const next = {};
-
-  for (const [addr, ts] of Object.entries(cur)) {
-    const agent = liveByAddr.get(addr);
-    if (!agent) {
-      changed = true;
-      continue;
-    }
-    const prevStatus = prevStatusMap?.get(addr);
-    const transitionedToWorking = agent.status === "working" && (
-      (prevStatus !== undefined && prevStatus !== "working")
-      || (typeof agent.since === "number" && typeof ts === "number" && agent.since > ts)
-    );
-    if (transitionedToWorking) {
-      changed = true;
-      continue;
-    }
-    next[addr] = ts;
-  }
-
-  if (prevStatusMap) {
-    for (const addr of [...prevStatusMap.keys()]) {
-      if (!liveByAddr.has(addr)) prevStatusMap.delete(addr);
-    }
-    for (const a of allAgents ?? []) {
-      prevStatusMap.set(a.address, a.status);
-    }
-  }
-
-  return { map: changed ? next : cur, changed };
 }
