@@ -2,6 +2,12 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.1.0] - 2027-01-01
+
+- Add Insight → Session Token History for locally stored Pi, Antigravity, and OpenCode sessions, including closed sessions. Pair it with Provider Usage in a two-column layout. Scale the stack segments proportionally to each chart's peak daily total; show reported input, output, cache reads, and cache writes without terminal polling or provider calls.
+- Make Agents, Active Session Context, and Quota & Usage independently visible from Settings → Look. For the displayed local Pi terminal, resolve the exact native session and show saved context occupancy separately from the cumulative session token mix. The stacked context bar uses model capacity as its scale. The legend shows cumulative input, output, and cache read/write totals; yellow badges show the last measured request's input/output. Include estimated session cost without custom footers or provider calls.
+- Mirror the live Orbit layout and mods into the portable bundle, including Quick Open, Search, and Privacy keybindings, expanded file and Markdown previews, and updated workspace, Insight, and social demo artwork. Do not bundle local settings, state, or backups.
+
 ## [1.0.0] - 2026-12-31
 
 ### Added

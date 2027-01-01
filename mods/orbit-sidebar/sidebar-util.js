@@ -130,3 +130,128 @@ export function formatCountdown(targetEpochMs) {
   const days = Math.floor(hours / 24);
   return `${days}d${hours % 24 ? `${hours % 24}h` : ""}`;
 }
+
+// --- Deterministic Privacy Mode masking (shared "orbit.privacy.enabled") ---
+export const MASKED_MONEY = "$••.••";
+
+export function isPrivacyEnabled() {
+  return shared("orbit.privacy.enabled") === true;
+}
+
+export function fnv1a(str) {
+  let h = 0x811c9dc5;
+  const s = String(str ?? "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+export function maskAlias(prefix, raw) {
+  const key = String(raw ?? "").trim().toLowerCase();
+  const n = (fnv1a(key) % 99) + 1;
+  return `${prefix}-${n < 10 ? "0" : ""}${n}`;
+}
+
+export function maskProject(name) {
+  if (!isPrivacyEnabled() || !name) return name ?? "";
+  return maskAlias("project", name);
+}
+
+export function maskBranch(branch) {
+  if (!isPrivacyEnabled() || !branch) return branch ?? "";
+  const lower = String(branch).trim().toLowerCase();
+  if (lower === "main" || lower === "master" || lower === "develop" || lower === "dev" || lower === "(detached)") {
+    return branch;
+  }
+  return maskAlias("branch", branch);
+}
+
+export function maskFolderPath(p) {
+  if (!isPrivacyEnabled() || !p) return p ?? "";
+  return `~/…/${maskAlias("project", p)}`;
+}
+
+export function maskAgentTitle(title, fallbackKey = "") {
+  if (!isPrivacyEnabled()) return title ?? "";
+  const raw = String(title ?? "").trim() || String(fallbackKey ?? "");
+  if (!raw) return "";
+  return maskAlias("task", raw);
+}
+
+// --- Mark Agent Unread (shared "orbit.agents.unread": map of address -> timestamp) ---
+const UNREAD_KEY = "orbit.agents.unread";
+
+export function readUnreadMap() {
+  const cur = shared(UNREAD_KEY);
+  if (cur && typeof cur === "object" && !Array.isArray(cur)) return cur;
+  try {
+    const raw = localStorage.getItem(UNREAD_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return {};
+}
+
+export function writeUnreadMap(next) {
+  if (checking()) return;
+  const clean = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+  setShared(UNREAD_KEY, clean);
+  try {
+    localStorage.setItem(UNREAD_KEY, JSON.stringify(clean));
+  } catch {}
+}
+
+export function toggleAgentUnread(address) {
+  if (!address || checking()) return false;
+  const cur = readUnreadMap();
+  const next = { ...cur };
+  let isNowUnread = false;
+  if (next[address]) {
+    delete next[address];
+  } else {
+    next[address] = Date.now();
+    isNowUnread = true;
+  }
+  writeUnreadMap(next);
+  return isNowUnread;
+}
+
+export function pruneUnreadMap(allAgents, prevStatusMap) {
+  const cur = readUnreadMap();
+  const liveByAddr = new Map((allAgents ?? []).map((a) => [a.address, a]));
+  let changed = false;
+  const next = {};
+
+  for (const [addr, ts] of Object.entries(cur)) {
+    const agent = liveByAddr.get(addr);
+    if (!agent) {
+      changed = true;
+      continue;
+    }
+    const prevStatus = prevStatusMap?.get(addr);
+    const transitionedToWorking = agent.status === "working" && (
+      (prevStatus !== undefined && prevStatus !== "working")
+      || (typeof agent.since === "number" && typeof ts === "number" && agent.since > ts)
+    );
+    if (transitionedToWorking) {
+      changed = true;
+      continue;
+    }
+    next[addr] = ts;
+  }
+
+  if (prevStatusMap) {
+    for (const addr of [...prevStatusMap.keys()]) {
+      if (!liveByAddr.has(addr)) prevStatusMap.delete(addr);
+    }
+    for (const a of allAgents ?? []) {
+      prevStatusMap.set(a.address, a.status);
+    }
+  }
+
+  return { map: changed ? next : cur, changed };
+}

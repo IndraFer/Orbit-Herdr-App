@@ -1,12 +1,59 @@
-import { View, div, image, svg } from "gpui-kit";
+import { View, div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, focused, layout, layoutOptions, nextCommand, openOverlay, panes, run, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { agents, checking, focused, home, layout, layoutOptions, nextCommand, notify, openOverlay, panes, run, setShared, settings, shared, spaces, theme, window } from "herdr";
 
 const SIDEBAR = { id: "sidebar" };
 const DEFAULT_SIDEBAR_WIDTH = 280;
 const TAB_HEIGHT = 35;
 
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+
+function pad2(n) {
+  const num = Math.max(1, Number(n) || 1);
+  return num < 10 ? `0${num}` : String(num);
+}
+
+function withAlpha(hex, aa) {
+  if (typeof hex !== "string" || !hex.startsWith("#")) return hex;
+  if (hex.length === 7) return `${hex}${aa}`;
+  if (hex.length === 9) return `${hex.slice(0, 7)}${aa}`;
+  return hex;
+}
+
+function formatPanePath(rawPath, homeDir) {
+  if (!rawPath) return "";
+  const cleanPath = String(rawPath).replace(/\/+$/, "");
+  if (!cleanPath) return "/";
+  if (homeDir && cleanPath === homeDir) return "~";
+  const rel = homeDir && cleanPath.startsWith(`${homeDir}/`)
+    ? `~/${cleanPath.slice(homeDir.length + 1)}`
+    : cleanPath;
+  if (rel.length <= 28) return rel;
+  const parts = rel.split("/").filter(Boolean);
+  if (parts.length <= 2) return rel;
+  return `${parts[0] === "~" ? "~/…/" : "…/"}${parts[parts.length - 1]}`;
+}
+
+function buildEyePath() {
+  return PathBuilder.stroke(1.4)
+    .move_to("8%", "50%")
+    .curve_to("92%", "50%", "50%", "12%")
+    .curve_to("8%", "50%", "50%", "88%")
+    .close()
+    .build();
+}
+
+function buildShieldPath() {
+  return PathBuilder.stroke(1.5)
+    .move_to("50%", "10%")
+    .line_to("86%", "24%")
+    .line_to("86%", "52%")
+    .curve_to("50%", "90%", "84%", "76%")
+    .curve_to("14%", "52%", "16%", "76%")
+    .line_to("14%", "24%")
+    .close()
+    .build();
+}
 
 function tabLabel(tab, lead) {
   const prog = lead?.program?.name;
@@ -64,6 +111,14 @@ export default class OrbitTabs extends View {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.rowWidth = 1080;
+    this.hoveredPrivacy = false;
+    try {
+      this.eyePath = buildEyePath();
+      this.shieldPath = buildShieldPath();
+    } catch {
+      this.eyePath = null;
+      this.shieldPath = null;
+    }
     if (checking()) return;
     cx.spawn(async (cx) => {
       for (;;) {
@@ -72,6 +127,9 @@ export default class OrbitTabs extends View {
         else if (cmd === "inbox") this.openModal("inbox");
         else if (cmd === "git") this.openModal("git");
         else if (cmd === "kanban") this.openModal("kanban");
+        else if (cmd === "quickopen") this.openModal("quickopen");
+        else if (cmd === "search") this.openModal("search");
+        else if (cmd === "privacy") this.togglePrivacy();
         else if (cmd === "summary" || cmd === "workers") this.togglePanel("summary");
         else if (cmd === "files") this.togglePanel("files");
         else if (cmd === "changes") this.togglePanel("changes");
@@ -80,11 +138,36 @@ export default class OrbitTabs extends View {
     });
   }
 
+  togglePrivacy() {
+    const next = !Boolean(shared("orbit.privacy.enabled"));
+    if (checking()) return;
+    setShared("orbit.privacy.enabled", next);
+    notify({
+      title: next ? "Privacy Mode ON" : "Privacy Mode OFF",
+      body: next ? "Tab titles, workspace names, and paths are masked." : "Original titles and paths restored.",
+      level: next ? "warning" : "info",
+      timeout: 2200,
+    });
+  }
+
   openModal(view) {
     const root = layout();
     const sidebar = findNode(root, SIDEBAR.id);
     const sidePx = sidebar && !sidebar.hidden ? (sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH) : 0;
     const totalW = (Number.isFinite(this.rowWidth) ? this.rowWidth : 1080) + sidePx;
+    if (view === "quickopen") {
+      const width = Math.min(680, Math.max(520, Math.round(totalW * 0.6)));
+      const height = 500;
+      openOverlay({
+        mod: "orbit-modal",
+        kind: "dialog",
+        frame: "none",
+        width,
+        height,
+        props: { view },
+      });
+      return;
+    }
     const width = Math.min(1180, Math.max(820, Math.round(totalW * 0.88)));
     const height = Math.min(760, Math.max(540, Math.round(width * 0.65)));
     openOverlay({
@@ -95,6 +178,30 @@ export default class OrbitTabs extends View {
       height,
       props: { view },
     });
+  }
+
+  privacyIcon(on, color) {
+    const gpuiWin = globalThis.window;
+    if (on) {
+      if (this.shieldPath && gpuiWin?.paint_path) {
+        return div().relative().size(13).flex_none()
+          .child(gpuiWin.paint_path(this.shieldPath, color).size_full())
+          .child(
+            h_flex().absolute().inset_0().items_center().justify_center()
+              .child(div().size(3).rounded_full().bg(color))
+          );
+      }
+      return div().size(7).rounded_full().bg(color).flex_none();
+    }
+    if (this.eyePath && gpuiWin?.paint_path) {
+      return div().relative().size(14).flex_none()
+        .child(gpuiWin.paint_path(this.eyePath, color).size_full())
+        .child(
+          h_flex().absolute().inset_0().items_center().justify_center()
+            .child(div().size(4).rounded_full().bg(color))
+        );
+    }
+    return div().size(7).rounded_full().border_1().border_color(color).flex_none();
   }
 
   togglePanel(id) {
@@ -126,11 +233,15 @@ export default class OrbitTabs extends View {
       : 0;
     const left = Math.max(10, lightsPadding);
 
-    const space = spaces().find((s) => s.active);
+    const allSpaces = spaces();
+    const spaceIdx = allSpaces.findIndex((s) => s.active);
+    const space = spaceIdx >= 0 ? allSpaces[spaceIdx] : null;
     const shown = space?.tabs ?? [];
     const allPanes = panes();
     const allAgents = agents();
     const blockedCount = allAgents.filter((a) => a.status === "blocked").length;
+    const privacyOn = Boolean(shared("orbit.privacy.enabled"));
+    const maskedSpace = `space-${pad2(spaceIdx >= 0 ? spaceIdx + 1 : 1)}`;
 
     const panel = findNode(root, "panel");
     const body = findNode(root, "panel-body");
@@ -144,13 +255,20 @@ export default class OrbitTabs extends View {
     const activePane = allPanes.find((p) => p.pane === foc?.pane) ?? allPanes.find((p) => p.tab === space?.tabs?.find((tb) => tb.active)?.id);
     const statusWord = activePane?.status ? activePane.status.toUpperCase() : null;
     const statusColor = activePane?.status ? (t[activePane.status] ?? t.dim) : t.dim;
+    const rawPanePath = activePane?.cwd ?? space?.folder ?? "";
+    const panePathLabel = rawPanePath
+      ? (privacyOn ? `~/${maskedSpace}` : formatPanePath(rawPanePath, home()))
+      : "";
+    const panePathTip = rawPanePath
+      ? (privacyOn ? `~/${maskedSpace} · Privacy Mode` : rawPanePath)
+      : "";
 
     const stop = (_e, cx) => cx.stop_propagation();
 
     const tabItem = (c, i) => {
       const lead = allPanes.find((p) => p.tab === c.id && p.program?.agent) ?? allPanes.find((p) => p.tab === c.id);
       const program = lead?.program;
-      const name = tabLabel(c, lead);
+      const name = privacyOn ? `tab-${pad2(c.index ?? i + 1)}` : tabLabel(c, lead);
       const active = c.active;
       const ink = active ? t.foreground : t.muted;
       return h_flex().id(`orbit-tab-${c.id}`).h(TAB_HEIGHT - 4).px(10).gap(6).rounded(7).items_center().flex_none().cursor_pointer().text_size(12.5)
@@ -252,10 +370,50 @@ export default class OrbitTabs extends View {
                 .child(div().text_size(10.5).font_medium().text_color(t.muted).child(statusWord))
             )
           )
+          .when(Boolean(panePathLabel) && this.rowWidth > 860, (el) =>
+            el.child(
+              h_flex().id("orbit-pane-path").ml(4).h(20).px(7).max_w(150).rounded(5).bg(t.raised).items_center().flex_none()
+                .tooltip(panePathTip)
+                .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(panePathLabel))
+            )
+          )
       )
-      // Right: Dialog Modals (Insight, Inbox, Git, Kanban) | Side Panels (Summary, Files, Changes)
+      // Right: Quick Open & Privacy | Dialog Modals (Insight, Inbox, Git, Kanban) | Side Panels (Summary, Files, Changes)
       .child(
         h_flex().gap(3).items_center().flex_none()
+          .child(
+            h_flex().id("orbit-quickopen-btn").size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+              .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .tooltip("Quick Open file (⌘P) · Right-click for Project Search (⌘⇧F)")
+              .on_mouse_down("left", stop)
+              .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openModal("search"); })
+              .on_click(() => this.openModal("quickopen"))
+              .child(svg("mods/workspace-chrome/search.svg").size(13))
+          )
+          .child(
+            privacyOn
+              ? h_flex().id("orbit-privacy-btn").h(26).px(8).gap(5).flex_none().items_center().rounded(7).cursor_pointer()
+                  .bg(withAlpha(t.working, "24")).border_1().border_color(withAlpha(t.working, "80"))
+                  .text_color(t.working).hover((s) => s.bg(withAlpha(t.working, "36")))
+                  .tooltip("Privacy Mode ON — click to disable (⌘⇧H)")
+                  .on_mouse_down("left", stop)
+                  .on_click(() => this.togglePrivacy())
+                  .child(this.privacyIcon(true, t.working))
+                  .child(div().text_size(11.5).font_semibold().text_color(t.working).child("Privacy"))
+              : h_flex().id("orbit-privacy-btn").size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
+                  .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+                  .tooltip("Toggle Privacy Mode (⌘⇧H)")
+                  .on_hover((over, cx) => {
+                    if (this.hoveredPrivacy !== over) {
+                      this.hoveredPrivacy = over;
+                      cx.notify();
+                    }
+                  })
+                  .on_mouse_down("left", stop)
+                  .on_click(() => this.togglePrivacy())
+                  .child(this.privacyIcon(false, this.hoveredPrivacy ? t.foreground : t.muted))
+          )
+          .child(div().w(1).h(16).mx(3).bg(t.border).flex_none())
           .child(modalBtn("insight", "Insight", "mods/workspace-chrome/clock.svg", "Open Insight analytics (⌘⌥1)"))
           .child(modalBtn("inbox", "Inbox", "mods/workspace-chrome/file-text.svg", "Open Inbox (⌘⌥I)", asksCount, asksCount > 0 ? t.blocked : null))
           .child(modalBtn("git", "Git", "mods/workspace-chrome/git-branch.svg", "Open Git, PRs & Issues (⌘⌥G)", gitCount, counts.prs > 0 ? t.accent : null))

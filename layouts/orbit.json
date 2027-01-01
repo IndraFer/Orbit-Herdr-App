@@ -101,11 +101,26 @@
         { "value": "hide", "label": "Hide" }
       ]
     },
+    "show_agents": {
+      "kind": "switch",
+      "label": "Show agents",
+      "description": "Show the standalone Agents list independently of Quota & Usage.",
+      "default": true,
+      "set": { "off": { "agents": { "hidden": true } } }
+    },
+    "show_active_context": {
+      "kind": "switch",
+      "label": "Show active session context",
+      "description": "Show the active agent session and whether core context usage is available.",
+      "default": true,
+      "set": { "off": { "sidebar-context": { "hidden": true } } }
+    },
     "show_quota": {
       "kind": "switch",
       "label": "Show quota & usage",
       "description": "Show dynamic quota & usage for Herdr-connected agents and Pi multi-provider sessions in the sidebar.",
-      "default": true
+      "default": true,
+      "set": { "off": { "sidebar-quota": { "hidden": true } } }
     }
   },
   "children": [
@@ -144,6 +159,13 @@
               "content": { "mod": "orbit-sidebar", "props": { "part": "agents" } }
             }
           ]
+        },
+        {
+          "id": "sidebar-context",
+          "type": "block",
+          "size": { "px": 148 },
+          "resizable": false,
+          "content": { "mod": "orbit-sidebar", "props": { "part": "context" } }
         },
         {
           "id": "sidebar-quota",

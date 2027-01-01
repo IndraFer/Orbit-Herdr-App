@@ -1,7 +1,21 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { agents, checking, nextCommand, openOverlay, panes, run, setBadge, setShared, settings, shared, spaces, theme, window } from "herdr";
-import { readAgentAsk, scanAllGit, sendQuickReply } from "./scanner.js";
+import {
+  isPrivacyEnabled,
+  maskAgentTitle,
+  maskBranch,
+  maskPath,
+  maskProject,
+  maskPrompt,
+  pruneUnreadMap,
+  readAgentAsk,
+  readUnreadMap,
+  scanAllGit,
+  sendQuickReply,
+  toggleAgentUnread,
+  writeUnreadMap,
+} from "./scanner.js";
 
 function age(ms) {
   const m = Math.floor(Math.max(0, ms) / 60000);
@@ -57,6 +71,10 @@ export default class OrbitSummary extends View {
     this.lastAskSig = "";
     this.askPollScheduled = false;
     this.panelHeight = 800;
+    this.prevAgentStatus = new Map();
+    this.pruneQueued = false;
+    this.lastCountsSig = "";
+    this.countsQueued = false;
     try {
       const saved = localStorage.getItem("orbit.summary.folded") ?? localStorage.getItem("pm.summary.folded") ?? "[]";
       this.foldedSections = new Set(JSON.parse(saved));
@@ -65,6 +83,9 @@ export default class OrbitSummary extends View {
     }
 
     if (checking()) return;
+    if (shared("orbit.agents.unread") == null) {
+      writeUnreadMap(readUnreadMap());
+    }
     this.refreshAsks(cx);
     this.refreshGit(cx, true);
     cx.timer.every(1500, (cx) => {
@@ -117,6 +138,19 @@ export default class OrbitSummary extends View {
     cx.notify();
   }
 
+  syncUnread(allAgents, cx) {
+    const { map, changed } = pruneUnreadMap(allAgents, this.prevAgentStatus);
+    if (changed && !checking() && !this.pruneQueued) {
+      this.pruneQueued = true;
+      cx.timer.after(0, () => {
+        this.pruneQueued = false;
+        writeUnreadMap(map);
+        this.publishCounts(map);
+      });
+    }
+    return map;
+  }
+
   answerAgent(a, payloadText, displayAnswer, cx, keys = null) {
     if (this.sendingAddr) return;
     const pane = panes().find((p) => p.pane === a.pane);
@@ -137,14 +171,16 @@ export default class OrbitSummary extends View {
     cx.spawn(async (cx) => {
       try {
         const res = await sendQuickReply(a.address, payloadText, keys);
+        const dispProj = maskProject(project);
+        const dispAns = isPrivacyEnabled() ? "[Hidden in Privacy Mode]" : displayAnswer;
         if (res.code === 0) {
           delete this.asksMap[a.address];
           setShared("orbit.asks.map", { ...this.asksMap });
-          const b = { ok: true, text: `Sent to ${project} (${label}): "${displayAnswer}"` };
+          const b = { ok: true, text: `Sent to ${dispProj} (${label}): "${dispAns}"` };
           this.banner = b;
           cx.timer.after(4000, (cx) => { if (this.banner === b) { this.banner = null; cx.notify(); } });
         } else {
-          this.banner = { ok: false, text: `Failed to send to ${project}: ${res.stderr}` };
+          this.banner = { ok: false, text: `Failed to send to ${dispProj}: ${res.stderr}` };
         }
       } finally {
         this.sendingAddr = null;
@@ -217,15 +253,21 @@ export default class OrbitSummary extends View {
     });
   }
 
-  publishCounts() {
+  publishCounts(unreadMapOverride = null) {
     const live = agents();
+    const unreadMap = unreadMapOverride ?? readUnreadMap();
     const asks = live.filter((a) => a.status === "blocked").length;
     const done = live.filter((a) => a.status === "done").length;
+    const unread = live.filter((a) => a.status !== "blocked" && Boolean(unreadMap[a.address])).length;
+    const attentionAgents = live.filter((a) => a.status === "blocked" || a.status === "done" || Boolean(unreadMap[a.address])).length;
     const gitRepos = Object.values(this.gitMap);
     const gitDirty = gitRepos.filter((g) => g.needsAttention).length;
     const prCount = gitRepos.reduce((sum, g) => sum + (g.prs?.length ?? 0), 0);
     const issueCount = gitRepos.reduce((sum, g) => sum + (g.issues?.length ?? 0), 0);
-    setShared("orbit.inbox.counts", { asks, done, git: gitDirty, prs: prCount, issues: issueCount, total: asks + done + gitDirty });
+    this.lastCountsSig = `${asks}:${done}:${unread}:${gitDirty}:${prCount}:${issueCount}`;
+    if (!checking()) {
+      setShared("orbit.inbox.counts", { asks, done, unread, git: gitDirty, prs: prCount, issues: issueCount, total: attentionAgents + gitDirty });
+    }
     const badge = asks > 0 ? String(asks) : null;
     if (badge !== this.lastBadge) {
       this.lastBadge = badge;
@@ -243,15 +285,20 @@ export default class OrbitSummary extends View {
       .child(div().text_size(10).text_color(t.dim).truncate().child(sub));
   }
 
-  workerCard(t, a, accentColor, cx) {
+  workerCard(t, a, accentColor, cx, unreadMap) {
+    const privacy = isPrivacyEnabled();
     const pic = appIcon(a.program, 14, t);
     const pane = panes().find((p) => p.pane === a.pane);
     const cwdBase = (pane?.cwd ?? "").replace(/\/+$/, "").split("/").pop() || "";
     const project = (!a.space_name || /^\d+$/.test(a.space_name) || a.space_name === "~") ? (cwdBase || "Workspace") : a.space_name;
     const rawTab = (a.tab_name ?? "").trim();
     const label = a.pane_name || (rawTab && !/^\d+$/.test(rawTab) ? rawTab : "") || a.program?.name || a.app || a.address;
+    const dispProject = maskProject(project);
+    const dispLabel = maskAgentTitle(label, a.address);
     const ask = this.asksMap[a.address];
     const isBlocked = a.status === "blocked";
+    const unread = !isBlocked && Boolean(unreadMap[a.address]);
+    const canToggleUnread = a.status === "done" || a.status === "idle";
     const statusLabel = isBlocked ? (ask?.kind === "APPROVAL" ? "APPROVAL" : "NEEDS YOU") : a.status === "working" ? "WORKING" : a.status === "done" ? "DONE" : "IDLE";
     const elapsed = a.since ? age(Date.now() - a.since) : "";
     const sending = this.sendingAddr === a.address;
@@ -260,12 +307,19 @@ export default class OrbitSummary extends View {
     const options = isBlocked && askLoaded ? (ask.options ?? []) : [];
 
     return v_flex().id(`sum-card-${a.address}`).p(9).gap(6).rounded(8).bg(t.surface).flex_none()
-      .border_1().border_color(isBlocked ? `${t.blocked}66` : t.border)
+      .border_1().border_color(isBlocked ? `${t.blocked}66` : unread ? `${t.accent}66` : t.border)
       .child(
         h_flex().gap(6).items_center()
           .when(Boolean(pic), (el) => el.child(pic))
-          .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(project))
+          .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(dispProject))
           .when(sending, (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900)))
+          .when(unread, (el) =>
+            el.child(
+              h_flex().h(17).px(5).rounded(4).items_center().flex_none().text_size(9.5).font_bold()
+                .bg(`${t.accent}24`).text_color(t.accent)
+                .child("UNREAD")
+            )
+          )
           .child(
             h_flex().h(17).px(5).rounded(4).items_center().flex_none().text_size(9.5).font_bold()
               .bg(`${accentColor}22`).text_color(accentColor)
@@ -274,7 +328,7 @@ export default class OrbitSummary extends View {
       )
       .child(
         h_flex().gap(6).items_center().text_size(11).text_color(t.dim)
-          .child(div().flex_1().min_w(0).truncate().child(label))
+          .child(div().flex_1().min_w(0).truncate().child(dispLabel))
           .when(a.status === "working", (el) => el.child(svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900).flex_none()))
           .when(Boolean(elapsed), (el) => el.child(div().flex_none().child(elapsed)))
       )
@@ -288,7 +342,7 @@ export default class OrbitSummary extends View {
       .when(isBlocked && askLoaded && Boolean(ask?.question), (el) =>
         el.child(
           div().px(8).py(6).rounded(6).bg(`${t.blocked}18`).border_1().border_color(`${t.blocked}44`)
-            .text_size(11.5).line_height("16px").font_medium().text_color(t.foreground).child(ask.question)
+            .text_size(11.5).line_height("16px").font_medium().text_color(t.foreground).child(maskPrompt(ask.question))
         )
       )
       .when(isBlocked && options.length > 0, (el) =>
@@ -299,7 +353,7 @@ export default class OrbitSummary extends View {
                 .border_1().border_color(t.input).hover((s) => s.border_color(t.accent).bg(t.hover)).cursor_pointer().items_center()
                 .on_click((_e, cx) => this.answerAgent(a, opt.key, `${opt.key} — ${opt.label}`, cx, opt.keys ?? null))
                 .child(h_flex().size(17).rounded(4).bg(t.raised).items_center().justify_center().text_size(10).font_bold().text_color(t.accent).flex_none().child(opt.key))
-                .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.foreground).child(opt.label))
+                .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.foreground).child(privacy ? `Option ${opt.key}` : opt.label))
             )
           )
         )
@@ -316,13 +370,29 @@ export default class OrbitSummary extends View {
         )
       )
       .child(
-        h_flex().gap(5).pt(1).items_center()
+        h_flex().gap(5).pt(1).items_center().flex_wrap()
           .when(isBlocked, (el) =>
             el.child(
               div().id(`sum-reply-${a.address}`).px(7).py(2).rounded(5).bg(t.raised).text_size(10.5).text_color(t.foreground).cursor_pointer()
                 .hover((s) => s.bg(t.hover))
                 .on_click((_e, cx) => this.toggleInlineReply(a.address, cx))
                 .child(showingInput ? "Cancel" : "Reply")
+            )
+          )
+          .when(canToggleUnread, (el) =>
+            el.child(
+              div().id(`sum-unread-${a.address}`).px(7).py(2).rounded(5)
+                .bg(unread ? `${t.accent}22` : t.raised)
+                .text_size(10.5)
+                .text_color(unread ? t.accent : t.muted)
+                .cursor_pointer()
+                .hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click((_e, cx) => {
+                  toggleAgentUnread(a.address);
+                  this.publishCounts();
+                  cx.notify();
+                })
+                .child(unread ? "Mark Read" : "Mark Unread")
             )
           )
           .child(
@@ -342,16 +412,18 @@ export default class OrbitSummary extends View {
 
   diffCard(t, g) {
     const hasDiffNums = g.added > 0 || g.deleted > 0;
+    const dispName = maskProject(g.name);
+    const dispBranch = maskBranch(g.branch);
     return v_flex().id(`sum-diff-${g.path}`).p(8).gap(4).rounded(8).bg(t.surface).border_1().border_color(t.border).flex_none()
       .child(
         h_flex().gap(6).items_center()
           .child(svg("mods/workspace-chrome/git-branch.svg").size(12).text_color(t.muted).flex_none())
-          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(g.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(dispName))
           .child(providerTag(t, g.remote?.label))
       )
       .child(
         h_flex().gap(6).items_center().text_size(10.5).flex_wrap()
-          .child(div().text_color(t.dim).child(g.branch))
+          .child(div().text_color(t.dim).child(dispBranch))
           .when(g.dirty > 0, (el) => el.child(div().text_color(t.working).font_semibold().child(`${g.dirty} files`)))
           .when(hasDiffNums && g.added > 0, (el) => el.child(div().text_color(t.done).font_semibold().child(`+${g.added}`)))
           .when(hasDiffNums && g.deleted > 0, (el) => el.child(div().text_color(t.blocked).font_semibold().child(`-${g.deleted}`)))
@@ -366,7 +438,7 @@ export default class OrbitSummary extends View {
             g.files.slice(0, 2).map((f) =>
               h_flex().gap(5).text_size(10.5).text_color(t.dim)
                 .child(div().w(14).flex_none().font_semibold().text_color(t.working).child(f.code))
-                .child(div().flex_1().min_w(0).truncate().child(f.path))
+                .child(div().flex_1().min_w(0).truncate().child(maskPath(f.path)))
             )
           )
         )
@@ -424,10 +496,16 @@ export default class OrbitSummary extends View {
 
   render(cx) {
     const t = theme();
+    isPrivacyEnabled();
     const allAgents = agents();
+    const unreadMap = this.syncUnread(allAgents, cx);
+    const isUnread = (a) => a.status !== "blocked" && Boolean(unreadMap[a.address]);
+    const unreadCount = allAgents.filter(isUnread).length;
     const blocked = allAgents.filter((a) => a.status === "blocked");
     const working = allAgents.filter((a) => a.status === "working");
-    const doneIdle = allAgents.filter((a) => a.status === "done" || a.status === "idle");
+    const doneIdle = allAgents
+      .filter((a) => a.status === "done" || a.status === "idle")
+      .sort((a, b) => Number(isUnread(b)) - Number(isUnread(a)) || Number(b.status === "done") - Number(a.status === "done") || b.seq - a.seq);
 
     if (!checking()) {
       const askSig = allAgents
@@ -452,6 +530,18 @@ export default class OrbitSummary extends View {
     const issueCount = gitRepos.reduce((sum, g) => sum + (g.issues?.length ?? 0), 0);
     const quota = shared("orbit.quota.summary") ?? null;
 
+    if (!checking()) {
+      const doneCount = allAgents.filter((a) => a.status === "done").length;
+      const countsSig = `${blocked.length}:${doneCount}:${unreadCount}:${gitDirty.length}:${prCount}:${issueCount}`;
+      if (countsSig !== this.lastCountsSig && !this.countsQueued) {
+        this.countsQueued = true;
+        cx.timer.after(0, () => {
+          this.countsQueued = false;
+          this.publishCounts(unreadMap);
+        });
+      }
+    }
+
     const totalWorkers = allAgents.length;
     const activeWorkers = blocked.length + working.length;
     const cap = Math.max(8, totalWorkers);
@@ -460,7 +550,7 @@ export default class OrbitSummary extends View {
       return div().flex_1().h(4).rounded(2).bg(filled ? t.accent : t.raised);
     });
 
-    const inboxCount = blocked.length + allAgents.filter((a) => a.status === "done").length;
+    const inboxCount = allAgents.filter((a) => a.status === "blocked" || a.status === "done" || isUnread(a)).length;
     const quotaVal = quota?.lowest ? `${quota.lowest.remainingPct}%` : "—";
     const quotaSub = quota?.lowest ? quota.lowest.label : "checking quota";
     const quotaColor = quota?.lowest
@@ -471,10 +561,10 @@ export default class OrbitSummary extends View {
 
     const visibleSections = [];
     if (blocked.length > 0) {
-      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, cx)), right: null });
+      visibleSections.push({ id: "needs", title: "01 / NEEDS YOU", count: blocked.length, color: t.blocked, cap: 240, cards: blocked.map((a) => this.workerCard(t, a, t.blocked, cx, unreadMap)), right: null });
     }
     if (working.length > 0) {
-      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, cx)), right: null });
+      visibleSections.push({ id: "working", title: "02 / WORKING", count: working.length, color: t.working, cap: 150, cards: working.map((a) => this.workerCard(t, a, t.working, cx, unreadMap)), right: null });
     }
     if (gitDirty.length > 0) {
       visibleSections.push({
@@ -488,7 +578,7 @@ export default class OrbitSummary extends View {
       });
     }
     if (doneIdle.length > 0) {
-      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, cx)), right: null });
+      visibleSections.push({ id: "idle", title: "04 / READY & IDLE", count: doneIdle.length, color: t.dim, cap: 140, cards: doneIdle.map((a) => this.workerCard(t, a, a.status === "done" ? t.done : t.dim, cx, unreadMap)), right: null });
     }
     const expandedIds = visibleSections.filter((s) => !this.foldedSections.has(s.id)).map((s) => s.id);
     const lastExpandedId = expandedIds[expandedIds.length - 1] ?? null;
@@ -496,9 +586,17 @@ export default class OrbitSummary extends View {
 
     const headline = blocked.length > 0
       ? `${blocked.length} ${blocked.length === 1 ? "item" : "items"} waiting for you`
-      : working.length > 0
-        ? `${working.length} ${working.length === 1 ? "agent" : "agents"} working`
-        : "All agents standing by";
+      : unreadCount > 0
+        ? `${unreadCount} unread ${unreadCount === 1 ? "agent" : "agents"} to review`
+        : working.length > 0
+          ? `${working.length} ${working.length === 1 ? "agent" : "agents"} working`
+          : "All agents standing by";
+
+    const heroSub = `${unreadCount > 0 ? `${unreadCount} unread · ` : ""}${gitDirty.length} ${gitDirty.length === 1 ? "repo" : "repos"} changed · ${prCount} PRs · ${issueCount} issues`;
+    const workersSub = unreadCount > 0 ? `${activeWorkers} active · ${unreadCount} unread` : `${activeWorkers} active`;
+    const needsSub = blocked.length
+      ? (unreadCount > 0 ? `answer below · ${unreadCount} unread` : "answer below")
+      : (unreadCount > 0 ? `${unreadCount} unread` : "all clear");
 
     return v_flex().id("orbit-summary-root").size_full().min_h(0).bg(t.background)
       .on_size_change(({ height }, cx) => {
@@ -542,9 +640,7 @@ export default class OrbitSummary extends View {
               .child(
                 v_flex().gap(1)
                   .child(div().text_size(13.5).font_bold().text_color(t.foreground).child(headline))
-                  .child(div().text_size(10.5).text_color(t.dim).child(
-                    `${gitDirty.length} ${gitDirty.length === 1 ? "repo" : "repos"} changed · ${prCount} PRs · ${issueCount} issues`
-                  ))
+                  .child(div().text_size(10.5).text_color(t.dim).child(heroSub))
               )
               .child(
                 h_flex().gap(5).items_center()
@@ -588,8 +684,8 @@ export default class OrbitSummary extends View {
               v_flex().gap(7).flex_none()
                 .child(
                   h_flex().gap(7)
-                    .child(this.kpiBox(t, "kpi-wk", "AGENTS", `${totalWorkers}`, t.foreground, `${activeWorkers} active`, () => openModal("kanban"), h_flex().gap(2).children(segs)))
-                    .child(this.kpiBox(t, "kpi-ask", "NEEDS YOU", blocked.length, blocked.length ? t.blocked : t.muted, blocked.length ? "answer below" : "all clear", () => openModal("inbox")))
+                    .child(this.kpiBox(t, "kpi-wk", "AGENTS", `${totalWorkers}`, t.foreground, workersSub, () => openModal("kanban"), h_flex().gap(2).children(segs)))
+                    .child(this.kpiBox(t, "kpi-ask", "NEEDS YOU", blocked.length, blocked.length ? t.blocked : t.muted, needsSub, () => openModal("inbox")))
                 )
                 .child(
                   h_flex().gap(7)

@@ -1,13 +1,15 @@
-# Orbit Herdr — Orbit Open-Workspace (`v1.0.0`)
+# Orbit Herdr — Orbit Open-Workspace (`v1.1.0`)
 
 A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
 
 Designed for managing multiple coding agents, plain shell workspaces, notes/documents, Git/PRs/Issues, and multi-provider API usage from a single clean desktop cockpit — with **zero hardcoded paths or agents**.
 
-![Orbit Open-Workspace](preview.png)
+![Orbit Open-Workspace with Active Session Context (demo data)](preview.png)
+
+[Social preview](assets/og-preview.png)
 
 > [!NOTE]
-> **Disclaimer:** This project is 100% AI-assisted and intended for personal and educational use. It is maintained as a side project in my spare time, with no guarantees of ongoing support, updates, or production readiness.
+> **Disclaimer:** This project is 100% AI-assisted and intended for personal and educational use. It is maintained as a side project in spare time, with no guarantees of ongoing support, updates, or production readiness.
 
 ## Highlights
 
@@ -20,6 +22,7 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
   - Bookmark any folder (`☆` on hover or `+` folder picker) and drag-and-drop to reorder.
   - Default click opens a clean shell terminal (or focuses the open workspace).
   - `⋯` (or right-click) opens a dynamic menu powered by Herdr's `knownAgents()` showing all agents installed on your machine.
+- **Independent sidebar panels:** Settings → Look can show or hide **Agents**, **Active Session Context**, and **Quota & Usage** separately. See [Session context and token history](#session-context-and-token-history) for engine support.
 - **Dynamic Quota & Usage (`orbit-sidebar` + `orbit-modal`):**
   - Automatically discovers quotas from **Herdr-connected agents** (e.g., Antigravity `agy usage --json`, OpenCode `opencode stats`) — only probing agents actually installed/running.
   - Automatically tracks **Pi multi-provider usage** (`~/.pi/agent/subscription-usage.json` and `~/.pi/agent/sessions/*/*.jsonl`) across OpenCode GO, CommandCode, ChatGPT/Codex, OpenRouter, NVIDIA NIM, Fireworks, DeepSeek, Kimi, zAI, Claude, Groq, xAI, Mistral, etc. — showing only providers with active usage or quota windows.
@@ -32,17 +35,44 @@ Designed for managing multiple coding agents, plain shell workspaces, notes/docu
   - Fast reactive terminal scraping for blocked agents with **strict live-option parsing** (never fabricates fake `Yes/No` buttons) and direct inline replies via `hc send --force --json`.
   - Dynamic Git scanner across open workspaces & Quick Launch folders (including 1-level child repo discovery) with `+added/-deleted` diff stats and labeled GitHub (`gh`), Forgejo, and Gitea PRs & Issues.
 - **Insight Analytics & Productivity Modal (`orbit-modal`):**
-  - **Insight:** `Agent Activity` + `Daily Git Commits` side-by-side, full-width stacked **`Provider Usage`**, full `YYYY/MM/DD` date axes (`7 / 14 / 30 DAYS`), and 4 summary cards (`Top Projects by Cost`, `Top Models`, `Busiest Repos`, `Pending Changes & PRs`).
+  - **Insight:** Two pairs of charts: **Agent Activity** beside **Daily Git Commits**, and stacked **Provider Usage** beside **Session Token History**. Choose `7 / 14 / 30 DAYS`. Each stacked chart uses its own daily scale: provider turns on the left, recorded tokens on the right. Hover a bar for the full date and counts.
   - **Inbox**, **Git**, **Kanban**, **Agents** (live `hc read` inspector + quick prompts), and **Quota**.
 - **Material File Explorer & Center Markdown/Code Viewer (`orbit-files` + `orbit-viewer`):**
   - Colorful folder & language icons; preserves active workspace `cwd` even while viewing files.
   - Clicking a file opens a center `orbit-viewer` tab (or hover `Split` for side-by-side) with `Preview | Source` toggle for Markdown, syntax-highlighted read-only `Editor`, soft-wrap toggle, copy path, and live file reload.
 
-![Orbit Insight Dashboard](preview-insight.png)
+![Orbit Insight Dashboard with side-by-side charts (demo data)](preview-insight.png)
+
+## Session context and token history
+
+**Active Session Context** follows the displayed terminal. The percentage and stacked bar show the saved context estimate against the active model's maximum context window. The **Session** and **Cache** rows are cumulative; the yellow `+in` / `+out` badges show the last measured request, not an extra amount to add. Cost is a session estimate, not a bill. Small nonzero context segments have a minimum display width; hover for exact counts.
+
+**Insight → Session Token History** aggregates recorded request usage by day for the selected engine. It reads retained local records, including closed sessions and sessions started outside Herdr. It does not scan open panes, read terminal footers, or call provider APIs. Missing categories are shown as `n/a` where the native adapter can distinguish them, rather than guessed from other counts.
+
+| Engine | Active Session Context | Insight token history |
+| :--- | :--- | :--- |
+| **Pi** | Verified for compatible local installs. Herdr's native resume record identifies the exact session, and the installed Pi core reads its saved usage. Unsaved in-memory changes and remote sessions are not covered. | Yes. Local Pi session JSONL. |
+| **OpenCode** | Not supported; exact live session binding has not been verified. | Implemented from native SQLite `step-finish` usage; verified with fixtures. |
+| **Antigravity** | Not supported; exact live session binding has not been verified. | Yes. Local native planner request logs. Cache write is not reported by this reader. |
+| **Claude Code** | Not supported or live-verified. | Not implemented. |
+| **Codex** | Not supported or live-verified. | Not implemented. |
+| **Other engines** | Not tested or supported here. | Not implemented. |
+
+Provider names inside Pi are not separate engine integrations. For example, a Codex-backed model used through Pi is counted as **Pi** usage. Some providers report cache reads without a separate cache-write count; a native `0` does not prove that the provider never populated a cache.
 
 ## Quick Install
 
-### Option 1: One-command installer (macOS / Linux)
+### Option 1: Install with an AI Agent (Herdr Standard)
+
+Paste this prompt into any coding agent (Antigravity, Pi, OpenCode, Claude Code, Codex, etc.):
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: https://github.com/IndraFer/Orbit-Herdr-App
+```
+
+The repository includes [RECIPE.md](RECIPE.md), `install.sh`, `layouts/`, `mods/`, and `keys.json` so your agent can install and verify everything cleanly without touching Herdr's built-in files.
+
+### Option 2: One-command installer (macOS / Linux)
 
 ```bash
 git clone https://github.com/IndraFer/Orbit-Herdr-App.git
@@ -57,7 +87,7 @@ The installer:
 4. Safely merges the `layout:orbit` keybindings into `~/.config/herdr-app/keys.json`
 5. Runs `herdr-app check` on every mod and switches the running Herdr window to **Orbit Open-Workspace**
 
-### Option 2: Manual / Agent Install
+### Option 3: Manual Install
 
 Copy `layouts/*` into `~/.config/herdr-app/layouts/` and `mods/*` into `~/.config/herdr-app/mods/`, merge `keys.json`, verify with `herdr-app check ~/.config/herdr-app/mods/orbit-*`, and switch layouts via `Cmd+Shift+L` / `Ctrl+Shift+L`.
 
@@ -71,6 +101,9 @@ Copy `layouts/*` into `~/.config/herdr-app/layouts/` and `mods/*` into `~/.confi
 | `⌘⌥K` / `⌘⌥2` | Open **Kanban** board modal |
 | `⌘⌥W` | Toggle **Summary** side panel |
 | `⌘⌥R` | Refresh Summary & Git scan |
+| `⌘P` | Open Quick Open |
+| `⌘⇧F` | Open Orbit Search |
+| `⌘⇧H` | Toggle Privacy mode |
 | `Esc` | Close active modal |
 
 ## Configuration (`~/.config/herdr-app/orbit.json`)
@@ -88,6 +121,7 @@ orbitOpenWorkspace.herdr/
 ├── RECIPE.md            # Standard herdr.dev/layouts rebuild brief
 ├── preview.png          # Main workspace preview (demo data)
 ├── preview-insight.png  # Insight modal preview (demo data)
+├── assets/og-preview.png # Social preview (demo data)
 ├── install.sh           # Portable installer & validator
 ├── keys.json            # layout:orbit keybinding section
 ├── orbit.example.json   # Optional configuration template

@@ -1,6 +1,6 @@
 {
   "name": "orbit-files",
-  "version": "1.0.0",
-  "description": "Orbit Open-Workspace file explorer with Material-style folder & language icons that opens files in center orbit-viewer tabs.",
+  "version": "1.1.0",
+  "description": "Orbit Open-Workspace file explorer with file creation, folder creation, rename, duplicate, delete confirmation, quick filter, workspace search, and privacy mode.",
   "place": "none"
 }

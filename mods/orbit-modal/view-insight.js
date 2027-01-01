@@ -30,6 +30,82 @@ function visibleTickSet(total, maxLabels) {
   return set;
 }
 
+const TOKEN_HARNESSES = { pi: "Pi", agy: "Antigravity", opencode: "OpenCode" };
+const STACK_PX = 84;
+
+/** @param {number} count @param {number} peak */
+const segmentHeight = (count, peak) => count / peak * STACK_PX;
+
+/** @param {number} value */
+function compactTokens(value) {
+  for (const [scale, suffix] of /** @type {const} */ ([[1e9, "B"], [1e6, "M"], [1e3, "k"]])) {
+    if (value >= scale) return `${(value / scale).toFixed(1)}${suffix}`;
+  }
+  return String(value);
+}
+
+/** @typedef {keyof typeof TOKEN_HARNESSES} TokenHarness */
+/** @typedef {Partial<Record<'requests' | 'input' | 'output' | 'read' | 'write', number>>} TokenDay */
+/**
+ * @param {{ tokenHistoryHarness?: TokenHarness }} modal
+ * @param {{ tokenSources: Partial<Record<TokenHarness, string>>, series: {date: string, tokenUsage?: Partial<Record<TokenHarness, TokenDay>>}[] }} data
+ * @param {ReturnType<typeof import('herdr').theme>} t
+ */
+function tokenHistoryCard(modal, data, t) {
+  const sources = data.tokenSources;
+  const harnesses = /** @type {TokenHarness[]} */ (Object.keys(TOKEN_HARNESSES));
+  const harness = modal.tokenHistoryHarness
+    ?? harnesses.find((id) => data.series.some((d) => d.tokenUsage?.[id])) ?? "pi";
+  const buckets = /** @type {const} */ ([["input", "Input", t.accent], ["output", "Output", t.ansi6],
+    ["read", "Cache read", t.ansi5], ["write", "Cache write", t.working]]);
+  const dates = data.series.map((day) => ({ date: day.date, usage: day.tokenUsage?.[harness] ?? {} }));
+  const ticks = visibleTickSet(dates.length, dates.length <= 7 ? 7 : 4);
+  const requests = dates.reduce((total, day) => total + (day.usage.requests ?? 0), 0);
+  const peak = Math.max(1, ...dates.map(({ usage }) => buckets.reduce((sum, [key]) => sum + (usage[key] ?? 0), 0)));
+  const gap = dates.length > 14 ? 2 : 5;
+  const card = v_flex().id("ins-ch-token-history").flex_1().min_w(0).p(12).gap(6)
+    .rounded(10).bg(t.surface).border_1().border_color(t.border)
+    .child(h_flex().gap(8).items_center().justify_between().flex_wrap()
+      .child(div().text_size(12.5).font_bold().text_color(t.foreground).child("Session Token History"))
+      .child(h_flex().gap(4).flex_wrap().children(harnesses.map((id) =>
+        div().id(`ins-history-${id}`).px(8).py(4).rounded(5).text_size(10.5).cursor_pointer()
+          .bg(id === harness ? t.solid : t.raised).text_color(id === harness ? t.solid_foreground : t.muted)
+          .on_click((_e, cx) => { modal.tokenHistoryHarness = id; cx.notify(); }).child(TOKEN_HARNESSES[id])
+      ))))
+    .child(div().text_size(10.5).text_color(t.dim).child(requests
+      ? `${requests} recorded requests · includes closed sessions${sources[harness] === "ok" ? "" : " · partial source"}`
+      : "Local harness history · includes closed sessions"));
+  const source = sources[harness];
+  if (!requests) {
+    const note = source === "not found" ? "Local session store not found."
+      : source !== "ok" ? "Local usage source could not be read."
+      : "No recorded requests in this period.";
+    return card.child(div().py(6).text_size(11).text_color(t.muted).child(note));
+  }
+  return card
+    .child(h_flex().gap(10).items_center().flex_wrap()
+      .children(buckets.map(([key, label, color]) => {
+        const counts = dates.map(({ usage }) => usage[key]).filter((value) => typeof value === "number");
+        const total = counts.reduce((sum, value) => sum + value, 0);
+        return h_flex().gap(4).items_center().text_size(10.5).text_color(t.muted)
+          .child(div().size(7).rounded(2).bg(color))
+          .child(`${label} ${counts.length ? compactTokens(total) : "n/a"}`);
+      })))
+    .child(h_flex().mt_auto().h(STACK_PX + 6).flex_none().items_end().gap(gap).border_b(1).border_color(t.border)
+      .children(dates.map(({ date, usage }, i) => {
+        const tip = usage.requests ? `${date} · ${usage.requests} requests\n` + buckets.map(([key, label]) =>
+          `${label}: ${usage[key] ?? "not reported"}`).join("\n") : `${date} · No recorded requests`;
+        return v_flex().id(`ins-history-bar-${i}`).flex_1().min_w(0).h_full().justify_end().tooltip(tip)
+          .when(!usage.requests, (el) => el.child(div().w_full().h(2).bg(t.raised)))
+          .children(buckets.flatMap(([key, , color]) => {
+            const count = usage[key] ?? 0;
+            return count > 0 ? [div().w_full().h(segmentHeight(count, peak)).flex_none().bg(color)] : [];
+          }));
+      })))
+    .child(h_flex().gap(gap).children(dates.map(({ date }, i) =>
+      div().flex_1().min_w(0).text_center().text_size(9).text_color(t.dim).child(ticks.has(i) ? date.slice(5) : ""))));
+}
+
 export function renderInsightView(modal, t) {
   const data = modal.insightData;
   const days = modal.insightDays;
@@ -48,7 +124,7 @@ export function renderInsightView(modal, t) {
     return h_flex().id(`ins-d-${n}`).h(25).px(10).rounded(6).items_center().cursor_pointer().text_size(11).font_semibold()
       .when(active, (el) => el.bg(t.solid).text_color(t.solid_foreground))
       .when(!active, (el) => el.bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)))
-      .on_click((_e, cx) => modal.setInsightDays(n, cx))
+      .when(!modal.insightLoading, (el) => el.on_click((_e, cx) => modal.setInsightDays(n, cx)))
       .child(label);
   };
 
@@ -88,17 +164,19 @@ export function renderInsightView(modal, t) {
       );
   };
 
-  // Full-width Provider Usage stacked bar chart
+  // Provider turns and session tokens use independent daily scales.
   const providerTotals = series.map((s) => {
     const p = s.providers ?? {};
     const sum = Object.values(p).reduce((a, b) => a + b, 0);
     return { date: s.date, p, sum };
   });
   const maxProv = Math.max(1, ...providerTotals.map((x) => x.sum));
-  const provTicks = visibleTickSet(providerTotals.length, providerTotals.length <= 7 ? 7 : providerTotals.length <= 14 ? 7 : 8);
-  const provLegend = detectedProviders.map((key) => getProviderMeta(key));
+  const provTicks = visibleTickSet(providerTotals.length, providerTotals.length <= 7 ? 7 : 4);
+  const providerKeys = [...new Set([...detectedProviders, ...providerTotals.flatMap(({ p }) => Object.keys(p))])];
+  const provLegend = providerKeys.map((key) => getProviderMeta(key));
+  const provGap = series.length > 14 ? 2 : 5;
 
-  const provChartCard = v_flex().id("ins-ch-prov").w_full().min_w(0).p(12).gap(8).rounded(10).bg(t.surface).border_1().border_color(t.border)
+  const provChartCard = v_flex().id("ins-ch-prov").flex_1().min_w(0).p(12).gap(6).rounded(10).bg(t.surface).border_1().border_color(t.border)
     .child(
       h_flex().items_center().justify_between().gap(8)
         .child(
@@ -122,23 +200,20 @@ export function renderInsightView(modal, t) {
         )
     )
     .child(
-      h_flex().h(106).items_end().gap(series.length > 14 ? 3 : 6).pt(4).border_b(1).border_color(t.border)
+      h_flex().mt_auto().h(STACK_PX + 6).flex_none().items_end().gap(provGap).border_b(1).border_color(t.border)
         .children(
           providerTotals.map((d, idx) => {
-            const entries = Object.entries(d.p).filter(([, count]) => count > 0);
-            const segs = entries.map(([k, count]) => ({
-              key: k,
-              meta: getProviderMeta(k),
-              count,
-              h: Math.max(4, Math.round((count / maxProv) * 98)),
-            }));
+            const segs = providerKeys.flatMap((key) => {
+              const count = d.p[key] ?? 0;
+              return count > 0 ? [{ meta: getProviderMeta(key), count, h: segmentHeight(count, maxProv) }] : [];
+            });
             const tip = `${d.date}: ${d.sum} turns` + (segs.length ? ` (${segs.map((sg) => `${sg.meta.name} ${sg.count}`).join(", ")})` : "");
             return v_flex().id(`ins-pb-${idx}`).flex_1().min_w(0).h_full().justify_end().tooltip(tip)
               .when(segs.length === 0, (el) => el.child(div().w_full().h(2).rounded_t(2).bg(t.raised)))
               .when(segs.length > 0, (el) =>
                 el.child(
                   v_flex().w_full().rounded_t(3).overflow_hidden().children(
-                    segs.map((sg) => div().w_full().h(sg.h).bg(sg.meta.color))
+                    segs.map((sg) => div().w_full().h(sg.h).flex_none().bg(sg.meta.color))
                   )
                 )
               );
@@ -146,9 +221,9 @@ export function renderInsightView(modal, t) {
         )
     )
     .child(
-      h_flex().gap(series.length > 14 ? 3 : 6).items_center().children(
+      h_flex().gap(provGap).items_center().children(
         providerTotals.map((v, idx) =>
-          div().flex_1().min_w(0).text_center().text_size(9).text_color(t.dim).child(provTicks.has(idx) ? v.date : "")
+          div().flex_1().min_w(0).text_center().text_size(9).text_color(t.dim).child(provTicks.has(idx) ? v.date.slice(5) : "")
         )
       )
     );
@@ -218,9 +293,10 @@ export function renderInsightView(modal, t) {
         .child(barChartCard("ins-ch-turns", "Agent Activity", t.accent, `peak ${maxTurns}/day`, `${totals.sessions} sessions`, turnsSeries, t.accent, "turns"))
         .child(barChartCard("ins-ch-git", "Daily Git Commits", t.done, `peak ${maxCommits}/day`, `${totals.commits} commits`, commitSeries, t.done, "commits"))
     )
-    // Row 2: Full-width Provider Usage
-    .child(provChartCard)
-    // Row 3: 4 Summary Ranking Cards
+    // Row 2: Provider Usage + Session Token History
+    .child(h_flex().id("ins-usage-charts").gap(12).items_stretch().flex_none().child(provChartCard)
+      .when(Boolean(data?.tokenSources), (el) => el.child(tokenHistoryCard(modal, data, t))))
+    // Summary ranking cards
     .child(
       h_flex().gap(12).items_stretch().flex_none()
         .child(

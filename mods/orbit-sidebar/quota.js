@@ -1,7 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, exec, knownAgents, layoutOptions, openOverlay, panes, readTextFile, run, setShared, shared, window } from "herdr";
-import { expandHome, formatCountdown, loadOrbitConfig, piSessionKey, readStorage } from "./sidebar-util.js";
+import { MASKED_MONEY, expandHome, formatCountdown, isPrivacyEnabled, loadOrbitConfig, piSessionKey, readStorage } from "./sidebar-util.js";
 import { getProviderMeta, normalizeProviderId } from "./providers.js";
 
 const COLLAPSED_PX = 30;
@@ -20,6 +20,7 @@ function toneForUsed(t, usedPct) {
 }
 
 function money(val) {
+  if (isPrivacyEnabled()) return MASKED_MONEY;
   const n = Number(val);
   if (!Number.isFinite(n)) return "$0.00";
   const sign = n < 0 ? "-" : "";
@@ -31,7 +32,9 @@ function formatMoneyValue(raw, fallbackNum = null) {
   const parsed = parseMoney(raw);
   if (parsed !== null) return money(parsed);
   if (fallbackNum !== null && Number.isFinite(Number(fallbackNum))) return money(fallbackNum);
-  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  const str = typeof raw === "string" && raw.trim() ? raw.trim() : null;
+  if (str && isPrivacyEnabled()) return MASKED_MONEY;
+  return str;
 }
 
 function parseMoney(str) {
@@ -401,6 +404,7 @@ export class QuotaWidget {
   }
 
   render(t, narrow, cx) {
+    isPrivacyEnabled();
     const visible = layoutOptions().show_quota !== false;
     if (!visible) return div().size_full();
 

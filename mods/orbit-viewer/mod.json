@@ -1,6 +1,7 @@
 {
   "name": "orbit-viewer",
-  "version": "1.0.0",
-  "description": "Orbit Open-Workspace file & Markdown viewer (Preview | Source) opening cleanly in center tabs or splits.",
-  "place": "none"
+  "version": "1.1.0",
+  "description": "Orbit Open-Workspace file editor & Markdown viewer (Preview | Source) with Cmd+S atomic save, dirty tracking, revert, jump-to-line, and privacy mode.",
+  "place": "none",
+  "focusable": true
 }
