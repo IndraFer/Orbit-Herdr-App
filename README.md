@@ -1,4 +1,4 @@
-# Orbit Herdr — Orbit Open-Workspace (`v1.1.0`)
+# Orbit Herdr — Orbit Open-Workspace (`v1.2.0`)
 
 A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
 
@@ -66,7 +66,28 @@ Provider names inside Pi are not separate engine integrations. For example, a Co
 - **Pi + `pi-subagents`:** Reads retained local background run metadata, matched to the exact parent Pi session file. This is an optional extension adapter, not a feature of Pi core. A Pi fork or clone is not counted as a sub-agent. Stale live status is shown as recorded rather than active. Other Pi extensions and runs without retained metadata are not covered.
 - **OpenCode:** Counts direct child sessions in the local read-only SQLite database when Herdr exposes a current native resume record with the exact parent session ID. A count is labeled recorded, not running. The query and identity checks are fixture-verified; an active OpenCode binding has not been verified in a live pane.
 
-Workspaces only lists active children (running, blocked, or queued as reported by the source). Finished, failed, idle, and recorded-only children are reported in the owning agent's Summary card rather than the tree. The panels show sources separately, without creating terminals, parsing terminal output, reading prompts, or inferring a parent from the working directory. Claude Code, Codex, and Antigravity sub-agent readers are not included.
+Workspaces only lists active children (running, blocked, or queued as reported by the source). Finished, failed, idle, and recorded-only children appear in the owning agent's Summary card instead. Orbit does not create terminals, parse terminal output, or infer a parent from the working directory.
+
+#### Experimental: Antigravity, Claude Code, and Codex
+
+These optional adapters use official engine hooks. Orbit does not install engine hooks automatically. On macOS or Linux with Node.js 22.13+ (including built-in SQLite), print a snippet for a supported CLI:
+
+```sh
+node "${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/orbit-sidebar/native-hook-children.mjs" --config antigravity
+# Substitute claude or codex for the other engines.
+```
+
+Review the snippet and merge it into the appropriate workspace file; do not replace existing hooks. Start a new parent session with the supported CLI running directly in a local Herdr terminal, and follow the engine's normal workspace trust and hook approval flow.
+
+| Engine | Workspace file | What Orbit can show |
+| --- | --- | --- |
+| [Antigravity CLI](https://antigravity.google/docs/cli/hooks/) | `.agents/hooks.json` | The root conversation's observed descendants as `recorded` in Summary. Start `agy --no-server` so the hooks can be attributed to the local terminal process. No immediate-parent or live status claim. |
+| [Claude Code](https://code.claude.com/docs/en/hooks) | `.claude/settings.local.json` | Direct children of the bound session. A recent start can appear in Workspaces while the parent is working or blocked; a stop is shown in Summary, not as proof that the task succeeded. Does not include experimental Agent Teams. |
+| [Codex CLI](https://developers.openai.com/codex/hooks) | `.codex/hooks.json` | The same direct-child event policy as Claude Code. Requires a version with the documented `SubagentStart` and `SubagentStop` hooks. Does not attach to a separate App Server. |
+
+Orbit matches the engine process seen by the hook to the terminal's foreground PID and process start time, then uses the exact native session ID from the latest binding event. If it cannot verify both, it shows nothing. A session switch that emits no binding event is not observable until the next hook that identifies the new session. Detached servers, remote engines, nested terminals, and launchers whose foreground process is not the engine may not be readable. Unconfirmed starts age out of Workspaces rather than staying `running` indefinitely.
+
+Hooks receive engine-defined event payloads, but the recorder stores only process/session identifiers, agent type, event status, and time in a local private journal under `~/.cache/orbit-herdr/subagents-v1/`. It does not retain prompts, responses, or transcript paths. The journal is bounded and pruned on new events. Remove the hook entries to turn off recording. These three adapters were tested with native-format fixtures through the actual recorder and panel snapshot helper; live engine-to-Herdr compatibility is not yet confirmed.
 
 ## Quick Install
 

@@ -453,7 +453,7 @@ export default class OrbitSidebar extends View {
     const families = new Map();
     const savedChildren = shared("orbit.session.subagents") ?? {};
     const now = Date.now();
-    const created = new Map(allTerminals.map((term) => [term.address, term.created_ms]));
+    const terminalsByAddress = new Map(allTerminals.map((term) => [term.address, term]));
     for (const k of allTerminals) {
       if (!k.parent || k.state !== "live") continue;
       if (!families.has(k.parent)) families.set(k.parent, []);
@@ -488,7 +488,8 @@ export default class OrbitSidebar extends View {
       const elapsed = a.since ? age(Date.now() - a.since) : "";
       const kids = kidMap.get(a.address) ?? [];
       const snapshot = savedChildren[a.address];
-      const observed = snapshot && snapshot.app === a.app && snapshot.expires > now && snapshot.created === created.get(a.address) ? snapshot : null;
+      const owner = terminalsByAddress.get(a.address);
+      const observed = snapshot && snapshot.app === a.app && snapshot.expires > now && snapshot.created === owner?.created_ms && snapshot.pid === owner?.foreground?.pid ? snapshot : null;
       const activeRow = a.focused || a.address === shownFocused;
       const unread = isUnread(a);
       const hovered = this.hoveredTreeAgent === a.address;

@@ -307,7 +307,7 @@ export default class OrbitSummary extends View {
       return text ? [div().truncate().text_size(10.5).text_color(t.dim)
         .tooltip(`${group} sub-agents: ${text}`).child(`${group} sub-agents: ${text}`)] : [];
     };
-    const observed = snapshot && snapshot.app === a.app && snapshot.expires > Date.now() && snapshot.created === parent?.created_ms;
+    const observed = snapshot && snapshot.app === a.app && snapshot.expires > Date.now() && snapshot.created === parent?.created_ms && snapshot.pid === parent?.foreground?.pid;
     return [...caption("Herdr", counts), ...(observed ? caption(snapshot.source, snapshot.counts) : [])];
   }
 

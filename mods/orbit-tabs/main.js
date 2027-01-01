@@ -144,7 +144,7 @@ export default class OrbitTabs extends View {
     if (this.subagentsBusy || !window()?.visible) return;
     const focus = focused();
     const selected = focus?.shown ?? focus?.terminal;
-    const targets = agents().filter((a) => /^t[1-9]\d*$/.test(a.address) && (a.app === "pi" || a.app === "opencode"))
+    const targets = agents().filter((a) => /^t[1-9]\d*$/.test(a.address) && /^(pi|opencode|agy|antigravity(?:-cli)?|claude(?:-code)?|codex)$/.test(a.app ?? ""))
       .sort((a, b) => Number(b.address === selected) - Number(a.address === selected))
       .slice(0, 8).map((a) => `${a.app}:${a.address}`);
     if (!targets.length) {

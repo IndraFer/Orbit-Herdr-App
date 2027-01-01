@@ -2,9 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2027-01-01
 
-- Show Herdr child terminal counts in Summary and supported in-engine sub-agent records in Workspaces and Summary. Use exact session binding for retained `pi-subagents` background metadata and for read-only OpenCode child counts when a native resume record is available.
+- Show active Herdr child terminals and `pi-subagents` background runs in Workspaces, with retained outcomes in Summary. Read OpenCode child counts from its local database when a matching native resume record is available.
+- Add experimental opt-in adapters for Antigravity CLI, Claude Code, and Codex using their official hooks. Antigravity descendants are recorded only; Claude Code and Codex can report recent starts and stop events. These adapters are fixture-tested and not enabled by the installer.
 
 ## [1.1.0] - 2027-01-01
 

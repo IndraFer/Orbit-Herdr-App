@@ -6,6 +6,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import nodeProcess from "node:process";
 import { pathToFileURL } from "node:url";
 import { bindPiSession, localResumeRecord, readLocalRegistry, readLocalTerminal } from "./native-context.mjs";
+import { hookEngine, hookRoot, readHookChildren, readHookProcess } from "./native-hook-children.mjs";
 
 const MAX_PARENTS = 8;
 const MAX_METADATA = 512;
@@ -114,12 +115,21 @@ function piRoot() {
   return join(temp ? resolve(temp) : join(tmpdir(), `pi-subagents-uid-${uid}`), "async-subagent-runs");
 }
 
-/** @param {Registry} registry @param {string} address @param {string} app */
+/** @param {Registry | null} registry @param {string} address @param {string} app */
 function bind(registry, address, app) {
   const terminal = readLocalTerminal(address, 500);
-  if (terminal?.status?.app !== app) return null;
+  if (terminal?.status?.app !== app || terminal.state !== "live") return null;
   const created = terminal.created_ms;
   const pid = terminal.foreground?.pid;
+  if (typeof created !== "number" || typeof pid !== "number") return null;
+  const engine = hookEngine(app);
+  if (engine) {
+    const owner = readHookProcess(pid);
+    if (!owner || hookEngine(owner.name) !== engine) return null;
+    const status = /** @type {{state?: string}} */ (terminal.status).state;
+    return { created, pid, id: String(owner.stamp), owner, engine, active: status === "working" || status === "blocked" };
+  }
+  if (!registry) return null;
   if (app === "opencode") {
     const id = bindOpenCodeSession(registry, terminal);
     return id ? { created, pid, id } : null;
@@ -131,12 +141,11 @@ function bind(registry, address, app) {
 
 /** @param {string[]} specs */
 async function snapshot(specs) {
-  const registry = readLocalRegistry();
-  if (!registry) return {};
+  const registry = localRegistry();
   const owners = [];
   for (const spec of specs.slice(0, MAX_PARENTS)) {
     const [app, address] = spec.split(":");
-    if (!localAddress.test(address ?? "") || (app !== "pi" && app !== "opencode")) continue;
+    if (!localAddress.test(address ?? "") || (app !== "pi" && app !== "opencode" && !hookEngine(app))) continue;
     try {
       const row = bind(registry, address, app);
       if (row) owners.push({ ...row, app, address });
@@ -146,21 +155,26 @@ async function snapshot(specs) {
   const pi = root ? readPiChildren(root, new Set(owners.filter((x) => x.app === "pi").map((x) => x.id))) : new Map();
   const dbPath = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "opencode/opencode.db");
   const db = owners.some((x) => x.app === "opencode") ? (await import("node:sqlite").catch(() => /** @type {null} */ (null)))?.DatabaseSync : undefined;
-  const updatedRegistry = readLocalRegistry();
-  if (!updatedRegistry) return {};
-  /** @type {Record<string, Children & {app: string, created: number, expires: number}>} */
+  const updatedRegistry = localRegistry();
+  /** @type {Record<string, Children & {app: string, created: number, pid: number, expires: number}>} */
   const results = {};
   for (const owner of owners) {
     const { address, id, app, created, pid, start } = owner;
     try {
-      const data = app === "pi" ? pi.get(id) : readOpenCodeChildren(dbPath, id, db);
+      const data = owner.engine && owner.owner
+        ? await readHookChildren(hookRoot, owner.engine, owner.owner, owner.active)
+        : app === "pi" ? pi.get(id) : readOpenCodeChildren(dbPath, id, db);
       if (!data) continue;
       const current = bind(updatedRegistry, address, app);
-      if (current?.created !== created || current?.pid !== pid || current?.id !== id || current?.start !== start) continue;
-      results[address] = { ...data, app, created, expires: Date.now() + 35000 };
+      if (current?.created !== created || current.pid !== pid || current.id !== id || current.start !== start || current.active !== owner.active) continue;
+      results[address] = { ...data, app, created, pid, expires: Date.now() + 35000 };
     } catch { /* Unsupported database or binding changed during the read. */ }
   }
   return results;
+}
+
+function localRegistry() {
+  try { return readLocalRegistry(); } catch { return null; }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

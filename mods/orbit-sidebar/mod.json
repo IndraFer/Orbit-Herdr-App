@@ -1,6 +1,6 @@
 {
   "name": "orbit-sidebar",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Orbit Open-Workspace sidebar with pinned & drag-sorted workspaces, live agent tree monitor, dynamic Quick Launch, and agent-aware Quota & Usage.",
   "place": "none"
 }
