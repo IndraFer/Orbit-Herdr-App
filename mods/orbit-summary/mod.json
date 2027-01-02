@@ -1,6 +1,6 @@
 {
   "name": "orbit-summary",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "Orbit Open-Workspace Summary side panel with live agent status, direct Ask replies, and dynamic Git/PR/Diff monitoring.",
   "place": "none"
 }

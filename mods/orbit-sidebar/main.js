@@ -843,7 +843,9 @@ export default class OrbitSidebar extends View {
         .child("☆");
     }
 
-    const targetPx = folded ? 28 : Math.min(200, Math.max(58, 28 + Math.max(1, items.length) * 30 + 6));
+    const winH = shared("orbit.window.dims")?.height ?? 860;
+    const maxPx = winH < 720 ? 110 : 140;
+    const targetPx = folded ? 28 : Math.min(maxPx, Math.max(58, 28 + Math.max(1, items.length) * 29 + 6));
     this.fitQuickLaunch(targetPx);
 
     const header = h_flex().id("orbit-ql-hdr").h(28).px(10).gap(5).items_center().flex_none()

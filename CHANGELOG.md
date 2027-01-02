@@ -2,6 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.5] - 2027-01-02
+
+- Cap expanded **Quick Launch** height responsively (`110px` on short windows, `140px` max on standard windows, layout node `max: 148px`) so **Workspaces** and **Agents** always keep priority; extra Quick Launch bookmarks scroll smoothly inside the block.
+
 ## [1.3.4] - 2027-01-02
 
 - Fix Quick Launch migration when `shared("orbit.quicklaunch.items")` is `null` (Herdr returns `null` rather than `undefined` for unset keys), restoring saved bookmarks immediately on hot-reload and adding a fallback from `orbit.quicklaunch.paths`.
