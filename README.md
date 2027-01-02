@@ -1,4 +1,4 @@
-# Orbit Herdr — Orbit Open-Workspace (`v1.3.3`)
+# Orbit Herdr — Orbit Open-Workspace (`v1.3.4`)
 
 A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
 

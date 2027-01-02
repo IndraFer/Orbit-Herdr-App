@@ -172,10 +172,10 @@ export default class OrbitSidebar extends View {
     }
     if (checking()) return;
     if (this.part === "spaces") {
-      if (shared("orbit.quicklaunch.items") === undefined) {
+      if (!Array.isArray(shared("orbit.quicklaunch.items"))) {
         setShared("orbit.quicklaunch.items", this.quickLaunch);
       }
-      if (shared("orbit.quicklaunch.folded") === undefined) {
+      if (typeof shared("orbit.quicklaunch.folded") !== "boolean") {
         setShared("orbit.quicklaunch.folded", this.qlFolded);
       }
       this.publishQuickLaunch();
@@ -186,7 +186,16 @@ export default class OrbitSidebar extends View {
 
   getQuickLaunchItems() {
     const sharedItems = shared("orbit.quicklaunch.items");
-    return Array.isArray(sharedItems) ? sharedItems : this.quickLaunch;
+    if (Array.isArray(sharedItems)) return sharedItems;
+    if (this.quickLaunch.length > 0) return this.quickLaunch;
+    const sharedPaths = shared("orbit.quicklaunch.paths");
+    if (Array.isArray(sharedPaths) && sharedPaths.length > 0) {
+      const homeDir = home();
+      return sharedPaths
+        .filter((p) => typeof p === "string" && p.length > 0)
+        .map((p) => ({ name: p === homeDir ? "~" : (p.split("/").pop() || p), path: p }));
+    }
+    return this.quickLaunch;
   }
 
   isQuickLaunchFolded() {
@@ -700,6 +709,9 @@ export default class OrbitSidebar extends View {
 
   renderSpaces(t, narrow, mac, width, cx) {
     isPrivacyEnabled();
+    if (!checking() && !Array.isArray(shared("orbit.quicklaunch.items")) && this.quickLaunch.length > 0) {
+      setShared("orbit.quicklaunch.items", this.quickLaunch);
+    }
     const allSpaces = spaces();
     const allPanes = panes();
     const allAgents = agents();

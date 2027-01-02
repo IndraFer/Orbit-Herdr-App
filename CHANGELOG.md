@@ -2,6 +2,10 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.4] - 2027-01-02
+
+- Fix Quick Launch migration when `shared("orbit.quicklaunch.items")` is `null` (Herdr returns `null` rather than `undefined` for unset keys), restoring saved bookmarks immediately on hot-reload and adding a fallback from `orbit.quicklaunch.paths`.
+
 ## [1.3.3] - 2027-01-02
 
 - Extract **Quick Launch** into its own auto-fitting sidebar block (`sidebar-quicklaunch`, `show_quicklaunch` toggle in Settings → Look) between **Workspaces** and **Agents** so collapsing Quick Launch immediately snaps to `28px` and frees height for surrounding lists (persisted via `shared("orbit.quicklaunch.folded")` & `localStorage`).
