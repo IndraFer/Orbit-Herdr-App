@@ -289,7 +289,7 @@
         {
           "id": "work-bottom",
           "type": "block",
-          "size": { "px": 26 },
+          "size": { "px": 32 },
           "content": { "mod": "orbit-tabs", "props": { "part": "statusbar" } }
         }
       ]

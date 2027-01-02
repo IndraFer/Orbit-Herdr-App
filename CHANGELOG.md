@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.2] - 2027-01-02
+
+- Match bottom status bar height (`32px`) with the left sidebar footer (`This computer` + settings icon).
+- Refine bottom status bar layout with `·` separators: active terminal/agent · full path · Git branch on the left; agent count · active status pill on the right (removed duplicate `PRIVACY` badge since top bar already displays it).
+
 ## [1.3.1] - 2027-01-02
 
 - Move the active status pill (`NEEDS YOU` / `WORKING` / `DONE` / `IDLE` / `SHELL`) and full working path out of the top tab strip into a dedicated thin `26px` bottom status bar (`work-bottom`, toggleable via `show_statusbar` in Settings → Look).

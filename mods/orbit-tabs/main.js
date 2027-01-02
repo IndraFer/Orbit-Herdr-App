@@ -316,22 +316,20 @@ export default class OrbitTabs extends View {
         : `${allAgents.length} ${allAgents.length === 1 ? "agent" : "agents"}`;
     const agentsColor = blockedCount > 0 ? t.blocked : workingCount > 0 ? t.working : t.dim;
 
-    return h_flex().id("orbit-statusbar").size_full().min_w(0).px(10).gap(10).items_center().text_size(11)
-      // Status badge
-      .child(
-        h_flex().h(18).px(7).gap(5).rounded(5).bg(withAlpha(statusColor, "1f")).items_center().flex_none()
-          .when(rawStatus === "working", (el) =>
-            el.child(svg("mods/workspace-chrome/spinner.svg").size(9.5).flex_none().text_color(statusColor).spin(900))
-          )
-          .when(rawStatus !== "working", (el) =>
-            el.child(div().size(5.5).rounded_full().bg(statusColor).flex_none())
-          )
-          .child(div().text_size(9.5).font_bold().text_color(rawStatus && rawStatus !== "idle" ? statusColor : t.muted).child(statusLabel))
+    const sepDot = () => div().flex_none().text_size(10).text_color(t.dim).child("·");
+
+    return h_flex().id("orbit-statusbar").size_full().min_w(0).px(10).gap(7).items_center().text_size(11.5)
+      // Left: active agent/terminal label · full path · Git branch
+      .when(Boolean(termMeta), (el) =>
+        el.child(
+          h_flex().h(20).px(7).rounded(5).bg(t.raised).items_center().flex_none()
+            .child(div().text_size(10.5).font_medium().text_color(t.foreground).child(termMeta))
+        )
       )
-      // Full path (click to copy when Privacy Mode is off)
+      .when(Boolean(termMeta) && Boolean(shownPath), (el) => el.child(sepDot()))
       .when(Boolean(shownPath), (el) =>
         el.child(
-          h_flex().id("orbit-sb-path").min_w(0).max_w(520).h(18).px(6).rounded(4).items_center().gap(5)
+          h_flex().id("orbit-sb-path").min_w(0).max_w(520).h(20).px(4).rounded(4).items_center().gap(5)
             .when(!privacyOn, (p) =>
               p.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
                 .tooltip(`Click to copy: ${rawCwd}`)
@@ -353,7 +351,7 @@ export default class OrbitTabs extends View {
             )
         )
       )
-      // Git branch
+      .when(Boolean(shownBranch) && (Boolean(termMeta) || Boolean(shownPath)), (el) => el.child(sepDot()))
       .when(Boolean(shownBranch), (el) =>
         el.child(
           h_flex().id("orbit-sb-branch").gap(4).items_center().flex_none().text_color(t.dim)
@@ -362,24 +360,26 @@ export default class OrbitTabs extends View {
         )
       )
       .child(div().flex_1())
-      // Right: terminal address/app + agent count
-      .when(Boolean(termMeta), (el) =>
-        el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(termMeta))
-      )
-      .when(privacyOn, (el) =>
-        el.child(
-          h_flex().h(17).px(6).rounded(4).bg(withAlpha(t.working, "22")).items_center().flex_none()
-            .child(div().text_size(9.5).font_bold().text_color(t.working).child("PRIVACY"))
-        )
-      )
+      // Right: agent count · active status badge
       .when(allAgents.length > 0, (el) =>
         el.child(
-          h_flex().id("orbit-sb-agents").h(18).px(6).rounded(4).items_center().flex_none().cursor_pointer()
+          h_flex().id("orbit-sb-agents").h(20).px(6).rounded(4).items_center().flex_none().cursor_pointer()
             .hover((s) => s.bg(t.hover))
             .tooltip("Toggle Summary panel (⌘⌥W)")
             .on_click(() => this.togglePanel("summary"))
-            .child(div().text_size(10.5).font_medium().text_color(agentsColor).child(agentsText))
+            .child(div().text_size(11).font_medium().text_color(agentsColor).child(agentsText))
         )
+        .child(sepDot())
+      )
+      .child(
+        h_flex().h(20).px(7).gap(5).rounded(5).bg(withAlpha(statusColor, "1f")).items_center().flex_none()
+          .when(rawStatus === "working", (el) =>
+            el.child(svg("mods/workspace-chrome/spinner.svg").size(9.5).flex_none().text_color(statusColor).spin(900))
+          )
+          .when(rawStatus !== "working", (el) =>
+            el.child(div().size(5.5).rounded_full().bg(statusColor).flex_none())
+          )
+          .child(div().text_size(10).font_bold().text_color(rawStatus && rawStatus !== "idle" ? statusColor : t.muted).child(statusLabel))
       );
   }
 
