@@ -45,15 +45,16 @@ test("measureAgySession deduplicates step_index and computes latest used + cumul
     const file = join(dir, "transcript_full.jsonl");
     const rows = [
       { type: "USER_INPUT", step_index: 0, content: "hi" },
+      { type: "PLANNER_RESPONSE", step_index: 1, model: "gemini-4-neon-medium", thinking: "plan step one ".repeat(8), tool_calls: [{ name: "run_command", args: { CommandLine: "ls -la" } }], input_tokens: 1000, cache_read_tokens: 2000, output_tokens: 300 },
       { type: "PLANNER_RESPONSE", step_index: 1, model: "gemini-4-neon-medium", input_tokens: 1000, cache_read_tokens: 2000, output_tokens: 300 },
-      { type: "PLANNER_RESPONSE", step_index: 1, model: "gemini-4-neon-medium", input_tokens: 1000, cache_read_tokens: 2000, output_tokens: 300 },
-      { type: "PLANNER_RESPONSE", step_index: 2, model: "gemini-4-neon-high", input_tokens: 500, cache_read_tokens: 4000, output_tokens: 250 },
+      { type: "PLANNER_RESPONSE", step_index: 2, model: "gemini-4-neon-high", tool_calls: [{ name: "read_file", args: { Path: "README.md" } }], input_tokens: 500, cache_read_tokens: 4000, output_tokens: 250 },
     ];
     writeFileSync(file, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
     const res = measureAgySession(file);
     assert.equal(res.model, "gemini-4-neon-high");
     assert.equal(res.capacity, 1_000_000);
     assert.equal(res.used, 4750);
+    assert.equal(res.compactions, 0);
     assert.deepEqual(res.breakdown, {
       input: 500,
       output: 250,
@@ -65,9 +66,13 @@ test("measureAgySession deduplicates step_index and computes latest used + cumul
     assert.deepEqual(res.totals, {
       input: 1500,
       output: 550,
+      reasoning: null,
       cacheRead: 6000,
       cacheWrite: null,
     });
+    assert.ok(res.mix?.think > 0);
+    assert.ok(res.mix?.shell > 0);
+    assert.ok(res.mix?.files > 0);
     assert.equal(res.cost, null);
   });
 });
@@ -85,6 +90,7 @@ test("measureOpenCodeSession supports lookup by sessionId, fallback by cwd, and 
         cost REAL,
         tokens_input INTEGER,
         tokens_output INTEGER,
+        tokens_reasoning INTEGER,
         tokens_cache_read INTEGER,
         tokens_cache_write INTEGER,
         time_updated INTEGER
@@ -95,10 +101,16 @@ test("measureOpenCodeSession supports lookup by sessionId, fallback by cwd, and 
         time_created INTEGER,
         data TEXT
       );
+      CREATE TABLE part (
+        id TEXT PRIMARY KEY,
+        session_id TEXT,
+        time_created INTEGER,
+        data TEXT
+      );
     `);
     db.prepare(`
-      INSERT INTO session (id, directory, model, cost, tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, time_updated)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO session (id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_updated)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       "ses_TestSession001",
       "/tmp/demo-repo",
@@ -106,6 +118,7 @@ test("measureOpenCodeSession supports lookup by sessionId, fallback by cwd, and 
       1.25,
       10000,
       2000,
+      450,
       50000,
       1000,
       1700000000000,
@@ -122,15 +135,30 @@ test("measureOpenCodeSession supports lookup by sessionId, fallback by cwd, and 
         tokens: { total: 48500, input: 300, output: 150, cache: { read: 48000, write: 0 } },
       }),
     );
+    db.prepare(`INSERT INTO part (id, session_id, time_created, data) VALUES (?, ?, ?, ?)`).run(
+      "prt_1",
+      "ses_TestSession001",
+      1700000000200,
+      JSON.stringify({ type: "compaction", summary: "compacted context summary" }),
+    );
+    db.prepare(`INSERT INTO part (id, session_id, time_created, data) VALUES (?, ?, ?, ?)`).run(
+      "prt_2",
+      "ses_TestSession001",
+      1700000000210,
+      JSON.stringify({ type: "tool", tool: "bash", state: { output: "file1.js\nfile2.js\nfile3.js" } }),
+    );
     db.close();
 
     const byId = await measureOpenCodeSession(dbPath, "ses_TestSession001", null);
     assert.equal(byId.model, "deepseek-v4-flash");
     assert.equal(byId.capacity, 1_000_000);
     assert.equal(byId.used, 48500);
+    assert.equal(byId.compactions, 1);
     assert.equal(byId.breakdown.other, 50);
     assert.equal(byId.cost, 1.25);
-    assert.deepEqual(byId.totals, { input: 10000, output: 2000, cacheRead: 50000, cacheWrite: 1000 });
+    assert.deepEqual(byId.totals, { input: 10000, output: 2000, reasoning: 450, cacheRead: 50000, cacheWrite: 1000 });
+    assert.ok(byId.mix?.compact > 0);
+    assert.ok(byId.mix?.shell > 0);
     assert.ok(byId.revision);
 
     const unchanged = await measureOpenCodeSession(dbPath, "ses_TestSession001", null, {}, byId.revision);
@@ -181,6 +209,6 @@ test("measureClaudeSession and measureCodexSession parse fixture JSONL", () => {
     assert.equal(xRes.model, "gpt-5-codex");
     assert.equal(xRes.capacity, 258_000);
     assert.equal(xRes.used, 11000);
-    assert.deepEqual(xRes.totals, { input: 3000, output: 900, cacheRead: 40000, cacheWrite: null });
+    assert.deepEqual(xRes.totals, { input: 3000, output: 900, reasoning: null, cacheRead: 40000, cacheWrite: null });
   });
 });

@@ -1287,17 +1287,54 @@ export default class OrbitSidebar extends View {
     const output = legend("Out", "↓", t.ansi1, totals.output, split?.output);
     const cost = data.cost == null ? null : (isPrivacyEnabled() ? MASKED_MONEY : `$${data.cost.toFixed(data.cost > 0 && data.cost < 1 ? 3 : 2)}`);
     const tokens = `${totalTokens(data.used)} / ${contextTokens(data.capacity)}`;
-    const estimateTip = split?.estimated > 0 ? `\nIncludes ${split.estimated} estimated context tokens.` : "";
+    const compactions = Number(data.compactions ?? 0);
+    const tipLines = [
+      `Model: ${data.model}`,
+      `Saved context: ${tokens} (${text})`,
+    ];
+    if (compactions > 0) tipLines.push(`Compactions: ${compactions}`);
+    if (split?.estimated > 0) tipLines.push(`Estimated tail: +${contextTokens(split.estimated)}`);
+    tipLines.push(
+      "",
+      "Session Totals:",
+      `  Input: ${totalTokens(totals.input)}`,
+      `  Output: ${totalTokens(totals.output)}`,
+    );
+    if (totals.reasoning > 0) tipLines.push(`  Thinking: ${contextTokens(totals.reasoning)}`);
+    tipLines.push(
+      `  Cache Read: ${totalTokens(totals.cacheRead)}`,
+      `  Cache Write: ${totalTokens(totals.cacheWrite)}`,
+    );
+    if (cost != null) tipLines.push(`  Est. Cost: ${cost} (not a bill)`);
+    if (data.mix && typeof data.mix === "object") {
+      const mixLines = [];
+      if (data.mix.think > 0) mixLines.push(`  Thinking: ~${contextTokens(data.mix.think)}`);
+      if (data.mix.shell > 0) mixLines.push(`  Shell: ~${contextTokens(data.mix.shell)}`);
+      if (data.mix.files > 0) mixLines.push(`  Files: ~${contextTokens(data.mix.files)}`);
+      if (data.mix.compact > 0) mixLines.push(`  Compaction: ~${contextTokens(data.mix.compact)}`);
+      if (mixLines.length) tipLines.push("", "Context Mix (est.):", ...mixLines);
+    }
+    const contextTooltip = tipLines.join("\n");
     const contextSummary = div().min_w(0).truncate().text_size(stackMetrics ? 9.5 : 10.5).text_color(t.muted)
-      .tooltip(`${data.model} · Saved context: ${tokens} tokens${estimateTip}\n${cost == null ? "Estimated session cost unavailable" : `Estimated session cost: ${cost} (not a bill)`}`)
+      .tooltip(contextTooltip)
       .child(`Context ${tokens}${cost == null ? "" : ` (est. ${cost})`}`);
     return body
       .child(h_flex().h(dim.metrics).flex_none().justify_between().items_center().gap(5)
-        .child(div().flex_none().text_size(18).font_bold().text_color(t.foreground).child(text))
+        .child(
+          h_flex().gap(5).items_center().flex_none()
+            .child(div().flex_none().text_size(18).font_bold().text_color(t.foreground).tooltip(contextTooltip).child(text))
+            .when(compactions > 0, (el) =>
+              el.child(
+                h_flex().h(16).px(5).rounded(4).bg(t.raised).items_center().flex_none()
+                  .tooltip(`Session compacted ${compactions} ${compactions === 1 ? "time" : "times"}`)
+                  .child(div().text_size(9).font_semibold().text_color(t.dim).child(`Compact x${compactions}`))
+              )
+            )
+        )
         .when(!stackMetrics, (el) => el.child(contextSummary)))
       .when(stackMetrics, (el) => el.child(detailRow().child(contextSummary)))
       .child(h_flex().w_full().h(dim.bar).flex_none().rounded(3).bg(t.raised).overflow_hidden()
-        .tooltip(`Saved model window: ${tokens} tokens. Small nonzero segments have a minimum width. Session totals below are separate.`)
+        .tooltip(contextTooltip)
         .children(segments.map(([label, count, color], i) =>
           div().h(dim.bar).w(`${widths[i] * 100 / trackWidth}%`).flex_none().bg(color).tooltip(`${label}: ${count} tokens in the saved context`))))
       .children(stacked ? [detailRow().child(sessionLabel()), detailRow().child(input), detailRow().child(output)]

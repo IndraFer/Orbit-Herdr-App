@@ -2,6 +2,12 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.7] - 2027-01-02
+
+- Add compact **`Compact xN`** badge right beside the `%` figure in **Active Session Context** when a session has compactions (`Pi`, `OpenCode`, `Antigravity`).
+- Enrich `native-context.mjs` with `compactions`, exact `totals.reasoning` (Pi, OpenCode, Codex), and estimated Context Mix (`Thinking`, `Shell`, `Files`, `Compaction` via `chars/4`).
+- Render clean, structured multi-line tooltips (`Model / Saved context / Compactions`, `Session Totals`, `Context Mix (est.)`) while keeping the `Cache: Read / Write` legend layout intact.
+
 ## [1.3.6] - 2027-01-02
 
 - Remove **Quick Open (`⌘P`)** and **Project Search (`⌘⇧F`)** from `orbit-modal`, `orbit-tabs`, `orbit-files`, and `keys.json` (eliminates unnecessary macOS folder permission prompts and restores Herdr's native `⌘P` picker).

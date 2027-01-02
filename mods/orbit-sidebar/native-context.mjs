@@ -128,15 +128,80 @@ export async function measurePiSession(path, agentDir, piRoot, expectedId) {
   const latest = view.messages[estimate.lastUsageIndex];
   const used = stats.contextUsage?.tokens ?? null;
   const usage = latest?.provider === selected.provider && latest?.model === selected.modelId ? latest.usage : undefined;
+  let compactions = 0;
+  /** @type {number | null} */
+  let reasoningTotal = null;
+  for (const entry of entries) {
+    if (entry?.type === "compaction") compactions += 1;
+    const r = tokenCount(entry?.message?.usage?.reasoning);
+    if (r !== null) reasoningTotal = (reasoningTotal ?? 0) + r;
+  }
+  const mix = { think: 0, shell: 0, files: 0, compact: 0 };
+  for (const msg of view.messages ?? []) {
+    if (msg?.role === "compactionSummary") {
+      addMix(mix, "compact", approxLen(msg.summary ?? msg.content));
+      continue;
+    }
+    const parts = Array.isArray(msg?.content) ? msg.content : [];
+    for (const part of parts) {
+      if (!part || typeof part !== "object") continue;
+      if (part.type === "thinking") addMix(mix, "think", approxLen(part.thinking ?? part.text));
+      else if (part.type === "toolCall") {
+        const b = classifyToolBucket(part.name);
+        if (b) addMix(mix, b, approxLen(part.arguments));
+      } else if (part.type === "toolResult" || msg?.role === "toolResult") {
+        const b = classifyToolBucket(part.toolName ?? msg?.toolName);
+        if (b) addMix(mix, b, approxLen(part.content ?? part.text));
+      }
+    }
+    if (msg?.role === "toolResult" && !parts.length) {
+      const b = classifyToolBucket(msg?.toolName);
+      if (b) addMix(mix, b, approxLen(msg.content));
+    }
+  }
   return {
     used, capacity: model.contextWindow, model: selected.modelId,
+    compactions,
     breakdown: contextBreakdown(used, estimate, usage),
     totals: {
       input: tokenCount(stats.tokens?.input), output: tokenCount(stats.tokens?.output),
+      reasoning: reasoningTotal,
       cacheRead: tokenCount(stats.tokens?.cacheRead), cacheWrite: tokenCount(stats.tokens?.cacheWrite),
     },
+    mix: finalizeMix(mix),
     cost: Number.isFinite(stats.cost) && stats.cost >= 0 ? stats.cost : null,
   };
+}
+
+/** @param {unknown} val */
+function approxLen(val) {
+  if (typeof val === "string") return val.length;
+  if (val == null) return 0;
+  try { return JSON.stringify(val).length; } catch { return 0; }
+}
+
+/** @param {{think: number, shell: number, files: number, compact: number}} mix @param {'think' | 'shell' | 'files' | 'compact'} bucket @param {number} chars */
+function addMix(mix, bucket, chars) {
+  if (chars > 0) mix[bucket] = (mix[bucket] ?? 0) + Math.round(chars / 4);
+}
+
+/** @param {{think: number, shell: number, files: number, compact: number}} mix */
+function finalizeMix(mix) {
+  /** @type {Partial<Record<'think' | 'shell' | 'files' | 'compact', number>>} */
+  const out = {};
+  for (const key of /** @type {const} */ (["think", "shell", "files", "compact"])) {
+    if (mix[key] > 0) out[key] = mix[key];
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** @param {unknown} name @returns {'shell' | 'files' | null} */
+function classifyToolBucket(name) {
+  const n = String(name ?? "").toLowerCase();
+  if (!n) return null;
+  if (/bash|shell|exec|command|terminal|run_command/.test(n)) return "shell";
+  if (/read|write|edit|glob|grep|find|ls|file|patch|view|search/.test(n)) return "files";
+  return null;
 }
 
 function findPiRoot() {
@@ -274,6 +339,8 @@ export function measureAgySession(path, customLimits = {}) {
   /** @type {number | null} */
   let totalOut = null;
   /** @type {number | null} */
+  let totalReasoning = null;
+  /** @type {number | null} */
   let totalCacheRead = null;
   let lastFound = false;
   /** @type {number | null} */
@@ -283,16 +350,33 @@ export function measureAgySession(path, customLimits = {}) {
   /** @type {number | null} */
   let lastCacheRead = null;
   let model = "antigravity";
+  let compactions = 0;
+  const mix = { think: 0, shell: 0, files: 0, compact: 0 };
 
   for (const line of lines) {
-    if (!line.includes('"PLANNER_RESPONSE"')) continue;
+    const isPlanner = line.includes('"PLANNER_RESPONSE"');
+    const isCompact = line.includes("COMPACT");
+    if (!isPlanner && !isCompact) continue;
     let row;
     try { row = JSON.parse(line); } catch { continue; }
-    if (!row || row.type !== "PLANNER_RESPONSE") continue;
+    if (!row || typeof row !== "object") continue;
+    if (typeof row.type === "string" && row.type.includes("COMPACT")) {
+      compactions += 1;
+      addMix(mix, "compact", approxLen(row.content ?? row.summary));
+      continue;
+    }
+    if (row.type !== "PLANNER_RESPONSE") continue;
     const step = row.step_index;
     if (Number.isSafeInteger(step)) {
       if (seenSteps.has(step)) continue;
       seenSteps.add(step);
+    }
+    if (row.thinking) addMix(mix, "think", approxLen(row.thinking));
+    if (Array.isArray(row.tool_calls)) {
+      for (const tc of row.tool_calls) {
+        const b = classifyToolBucket(tc?.name);
+        if (b) addMix(mix, b, approxLen(tc?.args ?? tc?.arguments));
+      }
     }
     const inp = tokenCount(row.input_tokens);
     const out = tokenCount(row.output_tokens);
@@ -316,8 +400,10 @@ export function measureAgySession(path, customLimits = {}) {
     used,
     capacity,
     model,
+    compactions,
     breakdown: { input: lastIn, output: lastOut, cacheRead: lastCacheRead, cacheWrite: null, estimated: null, other: 0 },
-    totals: { input: totalIn, output: totalOut, cacheRead: totalCacheRead, cacheWrite: null },
+    totals: { input: totalIn, output: totalOut, reasoning: null, cacheRead: totalCacheRead, cacheWrite: null },
+    mix: finalizeMix(mix),
     cost: null,
   };
 }
@@ -338,17 +424,18 @@ export async function measureOpenCodeSession(dbPath, sessionId, cwd, customLimit
   try {
     let row = null;
     if (sessionId && openCodeSessionPattern.test(sessionId)) {
-      row = db.prepare("SELECT id, directory, model, cost, tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, time_updated FROM session WHERE id = ?").get(sessionId);
+      row = db.prepare("SELECT id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_updated FROM session WHERE id = ?").get(sessionId);
     } else if (cwd) {
-      row = db.prepare("SELECT id, directory, model, cost, tokens_input, tokens_output, tokens_cache_read, tokens_cache_write, time_updated FROM session WHERE directory = ? ORDER BY time_updated DESC LIMIT 1").get(cwd);
+      row = db.prepare("SELECT id, directory, model, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_updated FROM session WHERE directory = ? ORDER BY time_updated DESC LIMIT 1").get(cwd);
     }
     if (!row) return { reason: "OpenCode session not found for workspace" };
     const revision = createHash("sha256").update(JSON.stringify([
-      "opencode-v1",
+      "opencode-v2",
       row.id,
       row.time_updated,
       row.tokens_input,
       row.tokens_output,
+      row.tokens_reasoning,
       row.tokens_cache_read,
       row.tokens_cache_write,
     ])).digest("hex");
@@ -399,17 +486,38 @@ export async function measureOpenCodeSession(dbPath, sessionId, cwd, customLimit
     if (!foundMsg) return { reason: "Waiting for first model response" };
     const other = Math.max(0, used - partsSum);
     const capacity = modelContextWindow(model, customLimits);
+    let compactions = 0;
+    const mix = { think: 0, shell: 0, files: 0, compact: 0 };
+    try {
+      const cRow = db.prepare("SELECT count(*) AS n FROM part WHERE session_id = ? AND data LIKE '%\"compaction\"%'").get(row.id);
+      if (Number.isSafeInteger(cRow?.n) && cRow.n > 0) compactions = cRow.n;
+      const parts = db.prepare("SELECT data FROM part WHERE session_id = ? ORDER BY time_created DESC LIMIT 300").all(row.id);
+      for (const pRow of parts) {
+        let part;
+        try { part = JSON.parse(String(pRow.data ?? "")); } catch { continue; }
+        if (!part || typeof part !== "object") continue;
+        if (part.type === "reasoning") addMix(mix, "think", approxLen(part.text));
+        else if (part.type === "compaction") addMix(mix, "compact", approxLen(part.text ?? part.summary));
+        else if (part.type === "tool") {
+          const b = classifyToolBucket(part.tool);
+          if (b) addMix(mix, b, approxLen(part.state?.output ?? part.state?.input ?? part.text));
+        }
+      }
+    } catch { /* Older/minimal OpenCode DB schema may omit part table. */ }
     return {
       used,
       capacity,
       model,
+      compactions,
       breakdown: { input: lastIn, output: lastOut, cacheRead: lastCacheRead, cacheWrite: lastCacheWrite, estimated: null, other },
       totals: {
         input: tokenCount(row.tokens_input),
         output: tokenCount(row.tokens_output),
+        reasoning: tokenCount(row.tokens_reasoning),
         cacheRead: tokenCount(row.tokens_cache_read),
         cacheWrite: tokenCount(row.tokens_cache_write),
       },
+      mix: finalizeMix(mix),
       cost: typeof row.cost === "number" && Number.isFinite(row.cost) && row.cost >= 0 ? row.cost : null,
       revision,
     };
@@ -488,6 +596,8 @@ export function measureClaudeSession(path, customLimits = {}) {
   let totalIn = null;
   /** @type {number | null} */
   let totalOut = null;
+  /** @type {number | null} */
+  let totalReasoning = null;
   /** @type {number | null} */
   let totalCacheRead = null;
   /** @type {number | null} */
@@ -584,6 +694,8 @@ export function measureCodexSession(path, customLimits = {}) {
   /** @type {number | null} */
   let totalOut = null;
   /** @type {number | null} */
+  let totalReasoning = null;
+  /** @type {number | null} */
   let totalCacheRead = null;
 
   for (const line of lines) {
@@ -617,6 +729,7 @@ export function measureCodexSession(path, customLimits = {}) {
       if (tot && typeof tot === "object") {
         totalIn = tokenCount(tot.input_tokens) ?? totalIn;
         totalOut = tokenCount(tot.output_tokens) ?? totalOut;
+        totalReasoning = tokenCount(tot.reasoning_output_tokens) ?? totalReasoning;
         totalCacheRead = tokenCount(tot.cached_input_tokens) ?? totalCacheRead;
       }
     }
@@ -632,7 +745,7 @@ export function measureCodexSession(path, customLimits = {}) {
     capacity,
     model,
     breakdown: { input: lastIn, output: lastOut, cacheRead: lastCacheRead, cacheWrite: null, estimated: null, other },
-    totals: { input: totalIn, output: totalOut, cacheRead: totalCacheRead, cacheWrite: null },
+    totals: { input: totalIn, output: totalOut, reasoning: totalReasoning, cacheRead: totalCacheRead, cacheWrite: null },
     cost: null,
   };
 }
@@ -651,7 +764,7 @@ async function run(address, previous) {
     const stat = statSync(file);
     const root = findPiRoot();
     if (!root) return { reason: "Compatible Pi core not found" };
-    const revision = createHash("sha256").update(JSON.stringify(["session-totals-v2", bound.pid, bound.start, file, stat.ino, stat.size, stat.mtimeMs, root])).digest("hex");
+    const revision = createHash("sha256").update(JSON.stringify(["session-totals-v3", bound.pid, bound.start, file, stat.ino, stat.size, stat.mtimeMs, root])).digest("hex");
     if (revision === previous) return { revision, unchanged: true };
     const parent = dirname(dirname(file));
     const agentDir = basename(parent) === "sessions" ? dirname(parent) : env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent");
@@ -674,7 +787,7 @@ async function run(address, previous) {
     if (!bound) return { reason: "Native session not identified" };
     const file = realpathSync(bound.path);
     const stat = statSync(file);
-    const revision = createHash("sha256").update(JSON.stringify(["agy-v1", bound.id, file, stat.ino, stat.size, stat.mtimeMs])).digest("hex");
+    const revision = createHash("sha256").update(JSON.stringify(["agy-v2", bound.id, file, stat.ino, stat.size, stat.mtimeMs])).digest("hex");
     if (revision === previous) return { revision, unchanged: true };
     const result = measureAgySession(file, customLimits);
     return result.reason ? result : { ...result, revision };
