@@ -1,11 +1,10 @@
-// Orbit file explorer with Material-style folder & language icons, FS management, quick filter, search, and privacy mode.
+// Orbit file explorer with Material-style folder & language icons, FS management, quick filter, and privacy mode.
 import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import {
   checking,
   exec,
   focused,
-  openOverlay,
   panes,
   props,
   run,
@@ -123,20 +122,6 @@ function validateRelativeName(raw, allowSubpaths) {
     }
   }
   return { ok: true, value: clean };
-}
-
-function openSearchModal() {
-  const size = shared("orbit.window.dims");
-  const width = Math.min(1180, Math.max(820, Math.round((size?.width ?? 1360) * 0.88)));
-  const height = Math.min(780, Math.max(540, Math.round((size?.height ?? 860) * 0.84)));
-  openOverlay({
-    mod: "orbit-modal",
-    kind: "dialog",
-    frame: "none",
-    width,
-    height,
-    props: { view: "search" },
-  });
 }
 
 async function directory(path, on) {
@@ -863,7 +848,6 @@ export default class OrbitFiles extends View {
         h_flex().id("of-toolbar").h(28).flex_none().px(8).pb(4).gap(4).items_center().border_b(1).border_color(t.border)
           .child(toolBtn("of-new-file", "+ File", "New file in root", (_e, cx) => this.startPrompt({ kind: "new-file", dir: "" }, cx)))
           .child(toolBtn("of-new-dir", "+ Folder", "New folder in root", (_e, cx) => this.startPrompt({ kind: "new-folder", dir: "" }, cx)))
-          .child(toolBtn("of-search", "Search", "Search files in workspace", () => openSearchModal()))
           .child(toolBtn("of-filter", "Filter", "Filter file tree", (_e, cx) => this.toggleFilter(cx), this.filterOpen))
           .child(div().flex_1())
           .child(toolBtn("of-refresh", "↻", "Refresh files", (_e, cx) => this.forceRefresh(cx)))

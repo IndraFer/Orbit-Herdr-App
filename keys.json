@@ -8,8 +8,6 @@
     "cmd-alt-2": "orbit-tabs.kanban",
     "cmd-alt-w": "orbit-tabs.summary",
     "cmd-alt-r": "orbit-summary.refresh",
-    "cmd-p": "orbit-tabs.quickopen",
-    "cmd-shift-f": "orbit-tabs.search",
     "cmd-shift-h": "orbit-tabs.privacy"
   },
   "mod:orbit-viewer": {

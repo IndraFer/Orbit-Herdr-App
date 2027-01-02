@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.6] - 2027-01-02
+
+- Remove **Quick Open (`⌘P`)** and **Project Search (`⌘⇧F`)** from `orbit-modal`, `orbit-tabs`, `orbit-files`, and `keys.json` (eliminates unnecessary macOS folder permission prompts and restores Herdr's native `⌘P` picker).
+- Refresh `preview.png`, `preview-insight.png`, and `assets/og-preview.png` with 100% synthetic demo data reflecting the `v1.3.6` layout (bottom status bar, separate Quick Launch block, Active Session Context, Privacy icon, and two-column Insight Row 2).
+
 ## [1.3.5] - 2027-01-02
 
 - Cap expanded **Quick Launch** height responsively (`110px` on short windows, `140px` max on standard windows, layout node `max: 148px`) so **Workspaces** and **Agents** always keep priority; extra Quick Launch bookmarks scroll smoothly inside the block.

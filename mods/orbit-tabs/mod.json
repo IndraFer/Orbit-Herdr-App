@@ -1,21 +1,9 @@
 {
   "name": "orbit-tabs",
-  "version": "1.3.5",
-  "description": "Orbit Open-Workspace top tab bar with sidebar toggle, Quick Open, Project Search, Privacy Mode, modal launchers (Insight, Inbox, Git, Kanban), and side panel toggles (Summary, Files, Changes).",
+  "version": "1.3.6",
+  "description": "Orbit Open-Workspace top tab bar with sidebar toggle, Privacy Mode, modal launchers (Insight, Inbox, Git, Kanban), side panel toggles (Summary, Files, Changes), and bottom status bar.",
   "place": "none",
   "palette": [
-    {
-      "title": "Orbit: Quick Open File",
-      "command": "orbit-tabs.quickopen",
-      "group": "Orbit",
-      "words": "file open finder picker jump quickopen"
-    },
-    {
-      "title": "Orbit: Project Search",
-      "command": "orbit-tabs.search",
-      "group": "Orbit",
-      "words": "grep ripgrep find text project search"
-    },
     {
       "title": "Orbit: Toggle Privacy Mode",
       "command": "orbit-tabs.privacy",

@@ -146,8 +146,6 @@ export default class OrbitTabs extends View {
         else if (cmd === "inbox") this.openModal("inbox");
         else if (cmd === "git") this.openModal("git");
         else if (cmd === "kanban") this.openModal("kanban");
-        else if (cmd === "quickopen") this.openModal("quickopen");
-        else if (cmd === "search") this.openModal("search");
         else if (cmd === "privacy") this.togglePrivacy();
         else if (cmd === "summary" || cmd === "workers") this.togglePanel("summary");
         else if (cmd === "files") this.togglePanel("files");
@@ -200,19 +198,6 @@ export default class OrbitTabs extends View {
     const sidebar = findNode(root, SIDEBAR.id);
     const sidePx = sidebar && !sidebar.hidden ? (sidebar.size?.px ?? DEFAULT_SIDEBAR_WIDTH) : 0;
     const totalW = (Number.isFinite(this.rowWidth) ? this.rowWidth : 1080) + sidePx;
-    if (view === "quickopen") {
-      const width = Math.min(680, Math.max(520, Math.round(totalW * 0.6)));
-      const height = 500;
-      openOverlay({
-        mod: "orbit-modal",
-        kind: "dialog",
-        frame: "none",
-        width,
-        height,
-        props: { view },
-      });
-      return;
-    }
     const width = Math.min(1180, Math.max(820, Math.round(totalW * 0.88)));
     const height = Math.min(760, Math.max(540, Math.round(width * 0.65)));
     openOverlay({
@@ -519,18 +504,9 @@ export default class OrbitTabs extends View {
               .child(svg("mods/workspace-chrome/plus.svg").size(14))
           )
       )
-      // Right: Quick Open & Privacy | Dialog Modals (Insight, Inbox, Git, Kanban) | Side Panels (Summary, Files, Changes)
+      // Right: Privacy | Dialog Modals (Insight, Inbox, Git, Kanban) | Side Panels (Summary, Files, Changes)
       .child(
         h_flex().gap(3).items_center().flex_none()
-          .child(
-            h_flex().id("orbit-quickopen-btn").size(26).flex_none().items_center().justify_center().rounded(6).cursor_pointer()
-              .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-              .tooltip("Quick Open file (⌘P) · Right-click for Project Search (⌘⇧F)")
-              .on_mouse_down("left", stop)
-              .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openModal("search"); })
-              .on_click(() => this.openModal("quickopen"))
-              .child(svg("mods/workspace-chrome/search.svg").size(13))
-          )
           .child(
             privacyOn
               ? h_flex().id("orbit-privacy-btn").h(26).px(8).gap(5).flex_none().items_center().rounded(7).cursor_pointer()

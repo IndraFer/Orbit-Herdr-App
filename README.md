@@ -1,4 +1,4 @@
-# Orbit Herdr — Orbit Open-Workspace (`v1.3.5`)
+# Orbit Herdr — Orbit Open-Workspace (`v1.3.6`)
 
 A workflow-agnostic, theme-adaptive workspace layout and mod suite for **[Herdr](https://herdr.dev)**.
 
@@ -132,8 +132,6 @@ Copy `layouts/*` into `~/.config/herdr-app/layouts/` and `mods/*` into `~/.confi
 | `⌘⌥K` / `⌘⌥2` | Open **Kanban** board modal |
 | `⌘⌥W` | Toggle **Summary** side panel |
 | `⌘⌥R` | Refresh Summary & Git scan |
-| `⌘P` | Open Quick Open |
-| `⌘⇧F` | Open Orbit Search |
 | `⌘⇧H` | Toggle Privacy mode |
 | `Esc` | Close active modal |
 
