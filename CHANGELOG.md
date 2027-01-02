@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.1] - 2027-01-02
+
+- Move the active status pill (`NEEDS YOU` / `WORKING` / `DONE` / `IDLE` / `SHELL`) and full working path out of the top tab strip into a dedicated thin `26px` bottom status bar (`work-bottom`, toggleable via `show_statusbar` in Settings → Look).
+- Add Git branch badge, click-to-copy full path, terminal/app label, clickable agent count (`Summary` toggle), and Privacy Mode masking in the bottom status bar.
+
 ## [1.3.0] - 2027-01-02
 
 - **Quick Open (`Cmd+P`):** Compact workspace file picker (`view-quickopen.js`) using `rg --files` (with `find` fallback), fuzzy/substring ranking, `↑↓`/`Enter` navigation, `Split` side-by-side action, and Privacy Mode masking.

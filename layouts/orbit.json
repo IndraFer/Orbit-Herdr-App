@@ -121,6 +121,13 @@
       "description": "Show dynamic quota & usage for Herdr-connected agents and Pi multi-provider sessions in the sidebar.",
       "default": true,
       "set": { "off": { "sidebar-quota": { "hidden": true } } }
+    },
+    "show_statusbar": {
+      "kind": "switch",
+      "label": "Show bottom status bar",
+      "description": "Show active agent status, full working path, and Git branch in a thin bar below the workspace.",
+      "default": true,
+      "set": { "off": { "work-bottom": { "hidden": true } } }
     }
   },
   "children": [
@@ -281,9 +288,9 @@
         },
         {
           "id": "work-bottom",
-          "type": "row",
-          "size": { "px": 8 },
-          "children": []
+          "type": "block",
+          "size": { "px": 26 },
+          "content": { "mod": "orbit-tabs", "props": { "part": "statusbar" } }
         }
       ]
     }

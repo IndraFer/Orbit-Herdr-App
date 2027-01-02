@@ -1,6 +1,6 @@
 import { View, div, image, svg, PathBuilder } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { agents, appHome, checking, exec, focused, home, layout, layoutOptions, nextCommand, notify, openOverlay, panes, run, setShared, settings, shared, spaces, theme, window } from "herdr";
+import { agents, appHome, checking, exec, focused, home, layout, layoutOptions, nextCommand, notify, openOverlay, panes, props, run, setShared, settings, shared, spaces, theme, window } from "herdr";
 
 const SIDEBAR = { id: "sidebar" };
 const DEFAULT_SIDEBAR_WIDTH = 280;
@@ -20,18 +20,32 @@ function withAlpha(hex, aa) {
   return hex;
 }
 
-function formatPanePath(rawPath, homeDir) {
+const MAIN_BRANCHES = new Set(["main", "master", "(detached)", "HEAD"]);
+
+function shortHash(str) {
+  let h = 2166136261;
+  const s = String(str ?? "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 256).toString(16).toLowerCase().padStart(2, "0");
+}
+
+function fullDisplayPath(rawPath, homeDir) {
   if (!rawPath) return "";
   const cleanPath = String(rawPath).replace(/\/+$/, "");
   if (!cleanPath) return "/";
   if (homeDir && cleanPath === homeDir) return "~";
-  const rel = homeDir && cleanPath.startsWith(`${homeDir}/`)
+  return homeDir && cleanPath.startsWith(`${homeDir}/`)
     ? `~/${cleanPath.slice(homeDir.length + 1)}`
     : cleanPath;
-  if (rel.length <= 28) return rel;
-  const parts = rel.split("/").filter(Boolean);
-  if (parts.length <= 2) return rel;
-  return `${parts[0] === "~" ? "~/…/" : "…/"}${parts[parts.length - 1]}`;
+}
+
+function maskBranchName(branch) {
+  const raw = String(branch ?? "").trim();
+  if (!raw || MAIN_BRANCHES.has(raw)) return raw;
+  return `branch-${shortHash(raw)}`;
 }
 
 function buildEyePath() {
@@ -108,6 +122,9 @@ function toggleSidebar() {
 
 export default class OrbitTabs extends View {
   init(_props, cx) {
+    this.part = props()?.part ?? "tabs";
+    this.copiedPath = false;
+    if (this.part === "statusbar") return;
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.rowWidth = 1080;
@@ -245,8 +262,130 @@ export default class OrbitTabs extends View {
     }
   }
 
+  renderStatusBar(t) {
+    const allSpaces = spaces();
+    const spaceIdx = allSpaces.findIndex((s) => s.active);
+    const space = spaceIdx >= 0 ? allSpaces[spaceIdx] : null;
+    const allPanes = panes();
+    const allAgents = agents();
+    const privacyOn = Boolean(shared("orbit.privacy.enabled"));
+    const maskedSpace = `space-${pad2(spaceIdx >= 0 ? spaceIdx + 1 : 1)}`;
+
+    const foc = focused();
+    const activeTabId = space?.tabs?.find((tb) => tb.active)?.id;
+    const activePane = allPanes.find((p) => p.pane === foc?.pane)
+      ?? allPanes.find((p) => p.tab === activeTabId)
+      ?? null;
+    const terminalAddr = activePane?.terminal ?? foc?.shown ?? foc?.terminal ?? null;
+    const activeAgent = terminalAddr
+      ? allAgents.find((a) => a.address === terminalAddr) ?? null
+      : null;
+
+    const rawStatus = activeAgent?.status ?? activePane?.status ?? null;
+    let statusLabel = "SHELL";
+    let statusColor = t.dim;
+    if (rawStatus === "blocked") {
+      statusLabel = "NEEDS YOU";
+      statusColor = t.blocked;
+    } else if (rawStatus === "working") {
+      statusLabel = "WORKING";
+      statusColor = t.working;
+    } else if (rawStatus === "done") {
+      statusLabel = "DONE";
+      statusColor = t.done;
+    } else if (rawStatus === "idle") {
+      statusLabel = "IDLE";
+      statusColor = t.dim;
+    }
+
+    const rawCwd = String(activePane?.cwd ?? foc?.cwd ?? space?.folder ?? "").replace(/\/+$/, "");
+    const shownPath = rawCwd
+      ? (privacyOn ? `~/${maskedSpace}` : fullDisplayPath(rawCwd, home()))
+      : "";
+    const branchRaw = activePane?.branch ?? "";
+    const shownBranch = branchRaw ? (privacyOn ? maskBranchName(branchRaw) : branchRaw) : "";
+    const appLabel = activeAgent?.program?.name ?? activePane?.program?.name ?? activeAgent?.app ?? "";
+    const termMeta = [terminalAddr, appLabel].filter(Boolean).join(" · ");
+
+    const workingCount = allAgents.filter((a) => a.status === "working").length;
+    const blockedCount = allAgents.filter((a) => a.status === "blocked").length;
+    const agentsText = blockedCount > 0
+      ? `${blockedCount} needs you`
+      : workingCount > 0
+        ? `${workingCount} working`
+        : `${allAgents.length} ${allAgents.length === 1 ? "agent" : "agents"}`;
+    const agentsColor = blockedCount > 0 ? t.blocked : workingCount > 0 ? t.working : t.dim;
+
+    return h_flex().id("orbit-statusbar").size_full().min_w(0).px(10).gap(10).items_center().text_size(11)
+      // Status badge
+      .child(
+        h_flex().h(18).px(7).gap(5).rounded(5).bg(withAlpha(statusColor, "1f")).items_center().flex_none()
+          .when(rawStatus === "working", (el) =>
+            el.child(svg("mods/workspace-chrome/spinner.svg").size(9.5).flex_none().text_color(statusColor).spin(900))
+          )
+          .when(rawStatus !== "working", (el) =>
+            el.child(div().size(5.5).rounded_full().bg(statusColor).flex_none())
+          )
+          .child(div().text_size(9.5).font_bold().text_color(rawStatus && rawStatus !== "idle" ? statusColor : t.muted).child(statusLabel))
+      )
+      // Full path (click to copy when Privacy Mode is off)
+      .when(Boolean(shownPath), (el) =>
+        el.child(
+          h_flex().id("orbit-sb-path").min_w(0).max_w(520).h(18).px(6).rounded(4).items_center().gap(5)
+            .when(!privacyOn, (p) =>
+              p.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .tooltip(`Click to copy: ${rawCwd}`)
+                .on_click((_e, cx) => {
+                  try { cx.write_to_clipboard(rawCwd); } catch {}
+                  this.copiedPath = true;
+                  cx.notify();
+                  cx.timer.after(1500, (cx) => {
+                    this.copiedPath = false;
+                    cx.notify();
+                  });
+                })
+            )
+            .when(privacyOn, (p) => p.tooltip(`~/${maskedSpace} · Privacy Mode`))
+            .child(
+              div().min_w(0).truncate()
+                .text_color(this.copiedPath ? t.done : t.muted)
+                .child(this.copiedPath ? "Copied path" : shownPath)
+            )
+        )
+      )
+      // Git branch
+      .when(Boolean(shownBranch), (el) =>
+        el.child(
+          h_flex().id("orbit-sb-branch").gap(4).items_center().flex_none().text_color(t.dim)
+            .child(svg("mods/workspace-chrome/git-branch.svg").size(11).text_color(t.dim).flex_none())
+            .child(div().max_w(180).truncate().child(shownBranch))
+        )
+      )
+      .child(div().flex_1())
+      // Right: terminal address/app + agent count
+      .when(Boolean(termMeta), (el) =>
+        el.child(div().flex_none().text_size(10.5).text_color(t.dim).child(termMeta))
+      )
+      .when(privacyOn, (el) =>
+        el.child(
+          h_flex().h(17).px(6).rounded(4).bg(withAlpha(t.working, "22")).items_center().flex_none()
+            .child(div().text_size(9.5).font_bold().text_color(t.working).child("PRIVACY"))
+        )
+      )
+      .when(allAgents.length > 0, (el) =>
+        el.child(
+          h_flex().id("orbit-sb-agents").h(18).px(6).rounded(4).items_center().flex_none().cursor_pointer()
+            .hover((s) => s.bg(t.hover))
+            .tooltip("Toggle Summary panel (⌘⌥W)")
+            .on_click(() => this.togglePanel("summary"))
+            .child(div().text_size(10.5).font_medium().text_color(agentsColor).child(agentsText))
+        )
+      );
+  }
+
   render() {
     const t = theme();
+    if (this.part === "statusbar") return this.renderStatusBar(t);
     const root = layout();
     const w = window();
     const sidebar = findNode(root, SIDEBAR.id);
@@ -278,18 +417,6 @@ export default class OrbitTabs extends View {
     const counts = shared("orbit.inbox.counts") ?? { asks: blockedCount, git: 0, prs: 0 };
     const asksCount = Math.max(counts.asks ?? 0, blockedCount);
     const gitCount = counts.git ?? 0;
-
-    const foc = focused();
-    const activePane = allPanes.find((p) => p.pane === foc?.pane) ?? allPanes.find((p) => p.tab === space?.tabs?.find((tb) => tb.active)?.id);
-    const statusWord = activePane?.status ? activePane.status.toUpperCase() : null;
-    const statusColor = activePane?.status ? (t[activePane.status] ?? t.dim) : t.dim;
-    const rawPanePath = activePane?.cwd ?? space?.folder ?? "";
-    const panePathLabel = rawPanePath
-      ? (privacyOn ? `~/${maskedSpace}` : formatPanePath(rawPanePath, home()))
-      : "";
-    const panePathTip = rawPanePath
-      ? (privacyOn ? `~/${maskedSpace} · Privacy Mode` : rawPanePath)
-      : "";
 
     const stop = (_e, cx) => cx.stop_propagation();
 
@@ -390,20 +517,6 @@ export default class OrbitTabs extends View {
               .on_mouse_down("left", stop)
               .on_click(() => openOverlay({ mod: "new-menu", kind: "popup", width: 260, height: 512 }))
               .child(svg("mods/workspace-chrome/plus.svg").size(14))
-          )
-          .when(Boolean(statusWord) && this.rowWidth > 760, (el) =>
-            el.child(
-              h_flex().ml(6).h(20).px(7).gap(5).rounded(5).bg(t.raised).items_center().flex_none()
-                .child(div().size(6).rounded_full().bg(statusColor))
-                .child(div().text_size(10.5).font_medium().text_color(t.muted).child(statusWord))
-            )
-          )
-          .when(Boolean(panePathLabel) && this.rowWidth > 860, (el) =>
-            el.child(
-              h_flex().id("orbit-pane-path").ml(4).h(20).px(7).max_w(150).rounded(5).bg(t.raised).items_center().flex_none()
-                .tooltip(panePathTip)
-                .child(div().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(panePathLabel))
-            )
           )
       )
       // Right: Quick Open & Privacy | Dialog Modals (Insight, Inbox, Git, Kanban) | Side Panels (Summary, Files, Changes)
