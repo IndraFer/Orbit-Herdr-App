@@ -28,24 +28,30 @@ else
   echo "Keeping existing $TARGET_HOME/orbit.json"
 fi
 
-# 4. Merge layout:orbit section into keys.json safely without overwriting existing keys
+# 4. Merge all Orbit sections into keys.json safely without overwriting existing keys
 if [ -f "$TARGET_HOME/keys.json" ] && command -v python3 >/dev/null 2>&1; then
   python3 - "$SCRIPT_DIR/keys.json" "$TARGET_HOME/keys.json" <<'PY'
 import json, sys
 src_path, dst_path = sys.argv[1], sys.argv[2]
 src = json.load(open(src_path))
 dst = json.load(open(dst_path))
-section = "layout:orbit"
-existing = dst.get(section, {})
-merged = dict(existing)
-for k, v in src.get(section, {}).items():
-    if k not in merged:
-        merged[k] = v
-dst[section] = merged
+sections = []
+for section, bindings in src.items():
+    if not isinstance(bindings, dict):
+        continue
+    existing = dst.get(section, {})
+    if not isinstance(existing, dict):
+        existing = {}
+    merged = dict(existing)
+    for k, v in bindings.items():
+        if k not in merged:
+            merged[k] = v
+    dst[section] = merged
+    sections.append(section)
 with open(dst_path, "w") as f:
     json.dump(dst, f, indent=2)
     f.write("\n")
-print("Merged layout:orbit shortcuts into", dst_path)
+print("Merged Orbit shortcuts (" + ", ".join(sections) + ") into", dst_path)
 PY
 fi
 
