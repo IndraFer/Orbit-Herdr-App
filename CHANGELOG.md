@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.8] - 2027-01-02
+
+- Fix runtime render error in **Git modal (`view-git.js`)**: replace invalid `"transparent"` color literal on the `Viewed` checkbox with conditional `.when(viewed, (el) => el.bg(...))`.
+- Add `tests/gpui-static.test.mjs` to guard all 6 Orbit mods against invalid GPUI color literals, `Intl.` calls, missing local imports, and missing `modal.<method>()` references.
+
 ## [1.3.7] - 2027-01-02
 
 - Add compact **`Compact xN`** badge right beside the `%` figure in **Active Session Context** when a session has compactions (`Pi`, `OpenCode`, `Antigravity`).

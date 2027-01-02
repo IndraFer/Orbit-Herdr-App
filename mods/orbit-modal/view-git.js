@@ -166,7 +166,7 @@ export function renderGitView(modal, t, cx) {
             .child(
               h_flex().id(`gt-vw-${idx}`).size(17).rounded(4).items_center().justify_center().cursor_pointer().flex_none()
                 .border_1().border_color(viewed ? t.done : t.input)
-                .bg(viewed ? `${t.done}26` : "transparent")
+                .when(viewed, (el) => el.bg(`${t.done}26`))
                 .text_size(10).font_bold().text_color(t.done)
                 .tooltip(viewed ? "Mark as unviewed" : "Mark as viewed")
                 .on_click((_e, cx) => {
