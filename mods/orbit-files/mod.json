@@ -1,6 +1,6 @@
 {
   "name": "orbit-files",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "description": "Orbit Open-Workspace file explorer with file creation, folder creation, rename, duplicate, delete confirmation, quick filter, workspace search, and privacy mode.",
   "place": "none"
 }

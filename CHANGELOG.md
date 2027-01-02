@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.3] - 2027-01-02
+
+- Extract **Quick Launch** into its own auto-fitting sidebar block (`sidebar-quicklaunch`, `show_quicklaunch` toggle in Settings → Look) between **Workspaces** and **Agents** so collapsing Quick Launch immediately snaps to `28px` and frees height for surrounding lists (persisted via `shared("orbit.quicklaunch.folded")` & `localStorage`).
+- Persist **Quota & Usage** collapsed height (`30px`) across Herdr restarts by auto-resizing `sidebar-quota` on render when `collapsed` is restored.
+
 ## [1.3.2] - 2027-01-02
 
 - Match bottom status bar height (`32px`) with the left sidebar footer (`This computer` + settings icon).

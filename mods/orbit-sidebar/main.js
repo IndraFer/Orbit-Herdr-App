@@ -143,6 +143,8 @@ export default class OrbitSidebar extends View {
       return;
     }
     this.scroll = ScrollHandle.new();
+    this.qlScroll = ScrollHandle.new();
+    this.qlResize = null;
     this.badges = {};
     this.detecting = new Set();
     this.hoveredSpace = null;
@@ -170,10 +172,26 @@ export default class OrbitSidebar extends View {
     }
     if (checking()) return;
     if (this.part === "spaces") {
+      if (shared("orbit.quicklaunch.items") === undefined) {
+        setShared("orbit.quicklaunch.items", this.quickLaunch);
+      }
+      if (shared("orbit.quicklaunch.folded") === undefined) {
+        setShared("orbit.quicklaunch.folded", this.qlFolded);
+      }
       this.publishQuickLaunch();
     } else if (this.part === "agents") {
       cx.timer.every(30000, (cx) => { if (window()?.visible && agents().length) cx.notify(); });
     }
+  }
+
+  getQuickLaunchItems() {
+    const sharedItems = shared("orbit.quicklaunch.items");
+    return Array.isArray(sharedItems) ? sharedItems : this.quickLaunch;
+  }
+
+  isQuickLaunchFolded() {
+    const sharedFolded = shared("orbit.quicklaunch.folded");
+    return typeof sharedFolded === "boolean" ? sharedFolded : this.qlFolded;
   }
 
   savePinned() {
@@ -181,17 +199,34 @@ export default class OrbitSidebar extends View {
   }
 
   saveQuickLaunch() {
-    if (!checking()) localStorage.setItem("orbit.quicklaunch.items", JSON.stringify(this.quickLaunch));
+    if (!checking()) {
+      localStorage.setItem("orbit.quicklaunch.items", JSON.stringify(this.quickLaunch));
+      setShared("orbit.quicklaunch.items", this.quickLaunch);
+    }
     this.publishQuickLaunch();
   }
 
   publishQuickLaunch() {
     if (!checking()) {
-      setShared("orbit.quicklaunch.paths", this.quickLaunch.map((x) => x.path));
+      const items = this.getQuickLaunchItems();
+      setShared("orbit.quicklaunch.paths", items.map((x) => x.path));
       const rev = Date.now();
       this.qlRev = rev;
       setShared("orbit.quicklaunch.rev", rev);
     }
+  }
+
+  fitQuickLaunch(height) {
+    if (checking() || !window()?.visible || layoutOptions().show_quicklaunch === false) return;
+    const node = findNode(layout(), "sidebar-quicklaunch");
+    if (!node || node.hidden || node.size?.px === height) {
+      this.qlResize = null;
+      return;
+    }
+    const key = `${node.size?.px}:${height}`;
+    if (this.qlResize === key) return;
+    this.qlResize = key;
+    run("layout.resize", { id: "sidebar-quicklaunch", px: height });
   }
 
   ensureBadges(pathsWithNames, cx) {
@@ -225,16 +260,17 @@ export default class OrbitSidebar extends View {
 
   isBookmarked(folderPath) {
     const norm = normalizePath(folderPath);
-    return this.quickLaunch.some((item) => item.path === norm);
+    return this.getQuickLaunchItems().some((item) => item.path === norm);
   }
 
   toggleBookmark(name, folderPath, cx) {
     const norm = normalizePath(folderPath);
     if (!norm) return;
-    if (this.isBookmarked(norm)) {
-      this.quickLaunch = this.quickLaunch.filter((item) => item.path !== norm);
+    const cur = this.getQuickLaunchItems();
+    if (cur.some((item) => item.path === norm)) {
+      this.quickLaunch = cur.filter((item) => item.path !== norm);
     } else {
-      this.quickLaunch = [...this.quickLaunch, { name: name || norm.split("/").pop() || "Folder", path: norm }];
+      this.quickLaunch = [...cur, { name: name || norm.split("/").pop() || "Folder", path: norm }];
     }
     this.saveQuickLaunch();
     run("orbit-summary.refresh");
@@ -247,11 +283,15 @@ export default class OrbitSidebar extends View {
         const picked = await pickFolder({ prompt: "Add to Quick Launch" });
         if (!picked) return;
         const norm = normalizePath(picked);
-        if (!this.isBookmarked(norm)) {
+        const cur = this.getQuickLaunchItems();
+        if (!cur.some((item) => item.path === norm)) {
           const name = norm.split("/").pop() || norm;
-          this.quickLaunch = [...this.quickLaunch, { name, path: norm }];
+          this.quickLaunch = [...cur, { name, path: norm }];
           this.qlFolded = false;
-          if (!checking()) localStorage.setItem("orbit.quicklaunch.folded", "false");
+          if (!checking()) {
+            localStorage.setItem("orbit.quicklaunch.folded", "false");
+            setShared("orbit.quicklaunch.folded", false);
+          }
           this.saveQuickLaunch();
           run("orbit-summary.refresh");
           cx.notify();
@@ -281,10 +321,11 @@ export default class OrbitSidebar extends View {
   }
 
   reorderQuickLaunch(fromPath, targetPath) {
-    const fromIdx = this.quickLaunch.findIndex((x) => x.path === fromPath);
-    const toIdx = this.quickLaunch.findIndex((x) => x.path === targetPath);
+    const items = this.getQuickLaunchItems();
+    const fromIdx = items.findIndex((x) => x.path === fromPath);
+    const toIdx = items.findIndex((x) => x.path === targetPath);
     if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
-    const next = [...this.quickLaunch];
+    const next = [...items];
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
     this.quickLaunch = next;
@@ -312,9 +353,11 @@ export default class OrbitSidebar extends View {
     const removeItem = () => {
       closeOverlay(props().overlay);
       try {
-        const cur = JSON.parse(localStorage.getItem("orbit.quicklaunch.items") ?? "[]");
+        const sharedCur = shared("orbit.quicklaunch.items");
+        const cur = Array.isArray(sharedCur) ? sharedCur : JSON.parse(localStorage.getItem("orbit.quicklaunch.items") ?? "[]");
         const next = Array.isArray(cur) ? cur.filter((x) => x.path !== item.path) : [];
         localStorage.setItem("orbit.quicklaunch.items", JSON.stringify(next));
+        setShared("orbit.quicklaunch.items", next);
         setShared("orbit.quicklaunch.paths", next.map((x) => x.path));
         setShared("orbit.quicklaunch.rev", Date.now());
         run("orbit-summary.refresh");
@@ -741,130 +784,10 @@ export default class OrbitSidebar extends View {
 
     for (const e of unpinnedList) pushSpaceWithAgents(e, false);
 
-    // Quick Launch bookmarks (drag-to-reorder, click opens terminal, ⋯ opens dynamic Herdr agent launcher)
-    const openPaths = new Set(enriched.map((e) => e.folder));
-    rows.push(
-      h_flex().id("orbit-ql-hdr").h(26).px(6).mt(8).pt(4).gap(5).items_center().flex_none()
-        .border_t(1).border_color(t.border)
-        .child(
-          h_flex().id("orbit-ql-toggle").flex_1().min_w(0).gap(5).items_center().cursor_pointer()
-            .on_click((_e, cx) => {
-              this.qlFolded = !this.qlFolded;
-              if (!checking()) localStorage.setItem("orbit.quicklaunch.folded", String(this.qlFolded));
-              cx.notify();
-            })
-            .child(svg(`mods/workspace-chrome/chevron-${this.qlFolded ? "right" : "down"}.svg`).size(10).text_color(t.dim))
-            .child(div().text_size(11).font_semibold().text_color(t.dim).child("Quick Launch"))
-            .when(this.quickLaunch.length > 0, (el) => el.child(div().text_size(10).text_color(t.dim).child(String(this.quickLaunch.length))))
-        )
-        .child(
-          div().id("orbit-ql-add").size(20).flex().items_center().justify_center().rounded(5).cursor_pointer()
-            .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Add folder to Quick Launch")
-            .on_click((_e, cx) => this.addQuickLaunchFolder(cx))
-            .child(icon("plus", 12))
-        )
-    );
-
-    if (!this.qlFolded) {
-      if (!this.quickLaunch.length) {
-        rows.push(
-          h_flex().id("orbit-ql-empty").px(10).py(5).gap(6).rounded(6).items_center().cursor_pointer()
-            .text_size(11).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.muted))
-            .on_click((_e, cx) => this.addQuickLaunchFolder(cx))
-            .child("Save workspaces with ☆ or click + to add folders")
-        );
-      } else {
-        const fromQlIdx = this.pressedQl ? this.quickLaunch.findIndex((x) => x.path === this.pressedQl) : -1;
-        for (let qi = 0; qi < this.quickLaunch.length; qi++) {
-          const item = this.quickLaunch[qi];
-          const hovered = this.hoveredQl === item.path;
-          const isOpen = openPaths.has(item.path);
-          const g = gitMap[item.path] ?? null;
-          const badge = this.badges[item.path] ?? fallbackBadge(item.name);
-          const dispName = maskProject(item.name);
-          const dispPath = maskFolderPath(item.path);
-          const isDropTarget = this.pressedQl !== null && this.overQl === item.path && this.pressedQl !== item.path;
-
-          rows.push(
-            v_flex().relative().id(`orbit-ql-${item.path}`).h(28).pl(8).pr(6).justify_center().rounded(6).flex_none().cursor_pointer()
-              .hover((st) => st.bg(t.hover))
-              .when(this.pressedQl === item.path && this.overQl !== item.path, (el) => el.opacity(0.45))
-              .when(isDropTarget, (el) =>
-                el.child(
-                  div().absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
-                    .when(fromQlIdx < qi, (line) => line.bottom(0))
-                    .when(fromQlIdx > qi, (line) => line.top(0))
-                )
-              )
-              .tooltip(`${dispName} · ${badge.label} · ${dispPath}${isOpen ? " (open)" : ""} — Click to open terminal · Drag to reorder · ⋯ for agents`)
-              .on_hover((over, cx) => {
-                if (over) this.hoveredQl = item.path;
-                else if (this.hoveredQl === item.path) this.hoveredQl = null;
-                cx.notify();
-              })
-              .on_mouse_down("left", () => {
-                this.pressedQl = item.path;
-                this.overQl = item.path;
-              })
-              .on_mouse_move((_ev, cx) => {
-                if (this.pressedQl === null) return;
-                if (this.overQl !== item.path) {
-                  this.overQl = item.path;
-                  cx.notify();
-                }
-              })
-              .on_mouse_up("left", (_ev, cx) => {
-                const from = this.pressedQl;
-                const over = this.overQl;
-                this.pressedQl = null;
-                this.overQl = null;
-                if (from && over === item.path && from !== item.path) {
-                  this.reorderQuickLaunch(from, item.path);
-                } else if (from === item.path) {
-                  this.launchQuickItem(item);
-                }
-                cx.notify();
-              })
-              .on_mouse_down("right", (_ev, cx) => {
-                cx.stop_propagation();
-                this.openQuickMenu(item);
-              })
-              .child(
-                h_flex().gap(6).items_center()
-                  .child(this.badgeTile(badge, 16))
-                  .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(isOpen ? t.foreground : t.muted).child(dispName))
-                  .when(!hovered && g?.dirty > 0, (el) => el.child(div().text_size(10).text_color(t.working).child(`*${g.dirty}`)))
-                  .when(!hovered && isOpen, (el) => el.child(div().size(5).rounded_full().bg(t.done).flex_none()))
-                  .when(hovered, (el) =>
-                    el.child(
-                      h_flex().gap(2).flex_none().items_center()
-                        .child(
-                          div().id(`ql-more-${item.path}`).px(4).py(1).rounded(4).text_size(12).text_color(t.muted)
-                            .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip("Launch agent or options")
-                            .on_mouse_down("left", (_ev, cx) => cx.stop_propagation())
-                            .on_click((_ev, cx) => { cx.stop_propagation(); this.openQuickMenu(item); })
-                            .child("⋯")
-                        )
-                        .child(
-                          div().id(`ql-rm-${item.path}`).px(3).py(1).rounded(4).text_size(11).text_color(t.dim)
-                            .hover((st) => st.bg(t.raised).text_color(t.blocked)).tooltip("Remove from Quick Launch")
-                            .on_mouse_down("left", (_ev, cx) => cx.stop_propagation())
-                            .on_click((_ev, cx) => { cx.stop_propagation(); this.toggleBookmark(item.name, item.path, cx); })
-                            .child("×")
-                        )
-                    )
-                  )
-              )
-          );
-        }
-      }
-    }
-
     return v_flex().size_full().min_h(0).text_size(13)
       .on_window_mouse_move((e, cx) => {
-        if (e.pressed_button !== "left" && (this.pressed !== null || this.pressedQl !== null)) {
+        if (e.pressed_button !== "left" && this.pressed !== null) {
           this.pressed = this.over = null;
-          this.pressedQl = this.overQl = null;
           cx.notify();
         }
       })
@@ -879,12 +802,172 @@ export default class OrbitSidebar extends View {
         v_flex().id("orbit-spaces-scroll").flex_1().min_h(0).px(8).pb(6).gap(1)
           .overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
           .on_mouse_up("left", (_e, cx) => {
-            if (this.pressed !== null || this.pressedQl !== null) {
+            if (this.pressed !== null) {
               this.pressed = this.over = null;
-              this.pressedQl = this.overQl = null;
               cx.notify();
             }
           })
+          .children(rows)
+      );
+  }
+
+  renderQuickLaunch(t, narrow, _width, cx) {
+    isPrivacyEnabled();
+    const items = this.getQuickLaunchItems();
+    this.quickLaunch = items;
+    const folded = this.isQuickLaunchFolded();
+    const allPanes = panes();
+    const allSpaces = spaces();
+    const openPaths = new Set(allSpaces.map((s) => spaceFolder(s, allPanes)));
+    const gitMap = shared("orbit.git.map") ?? {};
+
+    this.ensureBadges(items.map((q) => ({ path: q.path, name: q.name })), cx);
+
+    if (narrow) {
+      this.fitQuickLaunch(28);
+      return h_flex().id("orbit-ql-rail").size_full().items_center().justify_center()
+        .border_t(1).border_color(t.border).text_size(12).text_color(t.dim)
+        .tooltip(`Quick Launch (${items.length})`)
+        .child("☆");
+    }
+
+    const targetPx = folded ? 28 : Math.min(200, Math.max(58, 28 + Math.max(1, items.length) * 30 + 6));
+    this.fitQuickLaunch(targetPx);
+
+    const header = h_flex().id("orbit-ql-hdr").h(28).px(10).gap(5).items_center().flex_none()
+      .border_t(1).border_color(t.border)
+      .child(
+        h_flex().id("orbit-ql-toggle").flex_1().min_w(0).gap(5).items_center().cursor_pointer()
+          .on_click((_e, cx) => {
+            const next = !this.isQuickLaunchFolded();
+            this.qlFolded = next;
+            this.qlResize = null;
+            if (!checking()) {
+              localStorage.setItem("orbit.quicklaunch.folded", String(next));
+              setShared("orbit.quicklaunch.folded", next);
+            }
+            cx.notify();
+          })
+          .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(10).text_color(t.dim))
+          .child(div().text_size(11).font_semibold().text_color(t.dim).child("Quick Launch"))
+          .when(items.length > 0, (el) => el.child(div().text_size(10).text_color(t.dim).child(String(items.length))))
+      )
+      .child(
+        div().id("orbit-ql-add").size(20).flex().items_center().justify_center().rounded(5).cursor_pointer()
+          .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Add folder to Quick Launch")
+          .on_click((_e, cx) => this.addQuickLaunchFolder(cx))
+          .child(icon("plus", 12))
+      );
+
+    if (folded) {
+      return v_flex().size_full().min_h(0).overflow_hidden().child(header);
+    }
+
+    const rows = [];
+    if (!items.length) {
+      rows.push(
+        h_flex().id("orbit-ql-empty").px(10).py(5).gap(6).rounded(6).items_center().cursor_pointer()
+          .text_size(11).text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.muted))
+          .on_click((_e, cx) => this.addQuickLaunchFolder(cx))
+          .child("Save workspaces with ☆ or click + to add folders")
+      );
+    } else {
+      const fromQlIdx = this.pressedQl ? items.findIndex((x) => x.path === this.pressedQl) : -1;
+      for (let qi = 0; qi < items.length; qi++) {
+        const item = items[qi];
+        const hovered = this.hoveredQl === item.path;
+        const isOpen = openPaths.has(item.path);
+        const g = gitMap[item.path] ?? null;
+        const badge = this.badges[item.path] ?? fallbackBadge(item.name);
+        const dispName = maskProject(item.name);
+        const dispPath = maskFolderPath(item.path);
+        const isDropTarget = this.pressedQl !== null && this.overQl === item.path && this.pressedQl !== item.path;
+
+        rows.push(
+          v_flex().relative().id(`orbit-ql-${item.path}`).h(28).pl(8).pr(6).justify_center().rounded(6).flex_none().cursor_pointer()
+            .hover((st) => st.bg(t.hover))
+            .when(this.pressedQl === item.path && this.overQl !== item.path, (el) => el.opacity(0.45))
+            .when(isDropTarget, (el) =>
+              el.child(
+                div().absolute().left(4).right(4).h(2).rounded(1).bg(t.accent)
+                  .when(fromQlIdx < qi, (line) => line.bottom(0))
+                  .when(fromQlIdx > qi, (line) => line.top(0))
+              )
+            )
+            .tooltip(`${dispName} · ${badge.label} · ${dispPath}${isOpen ? " (open)" : ""} — Click to open terminal · Drag to reorder · ⋯ for agents`)
+            .on_hover((over, cx) => {
+              if (over) this.hoveredQl = item.path;
+              else if (this.hoveredQl === item.path) this.hoveredQl = null;
+              cx.notify();
+            })
+            .on_mouse_down("left", () => {
+              this.pressedQl = item.path;
+              this.overQl = item.path;
+            })
+            .on_mouse_move((_ev, cx) => {
+              if (this.pressedQl === null) return;
+              if (this.overQl !== item.path) {
+                this.overQl = item.path;
+                cx.notify();
+              }
+            })
+            .on_mouse_up("left", (_ev, cx) => {
+              const from = this.pressedQl;
+              const over = this.overQl;
+              this.pressedQl = null;
+              this.overQl = null;
+              if (from && over === item.path && from !== item.path) {
+                this.reorderQuickLaunch(from, item.path);
+              } else if (from === item.path) {
+                this.launchQuickItem(item);
+              }
+              cx.notify();
+            })
+            .on_mouse_down("right", (_ev, cx) => {
+              cx.stop_propagation();
+              this.openQuickMenu(item);
+            })
+            .child(
+              h_flex().gap(6).items_center()
+                .child(this.badgeTile(badge, 16))
+                .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(isOpen ? t.foreground : t.muted).child(dispName))
+                .when(!hovered && g?.dirty > 0, (el) => el.child(div().text_size(10).text_color(t.working).child(`*${g.dirty}`)))
+                .when(!hovered && isOpen, (el) => el.child(div().size(5).rounded_full().bg(t.done).flex_none()))
+                .when(hovered, (el) =>
+                  el.child(
+                    h_flex().gap(2).flex_none().items_center()
+                      .child(
+                        div().id(`ql-more-${item.path}`).px(4).py(1).rounded(4).text_size(12).text_color(t.muted)
+                          .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip("Launch agent or options")
+                          .on_mouse_down("left", (_ev, cx) => cx.stop_propagation())
+                          .on_click((_ev, cx) => { cx.stop_propagation(); this.openQuickMenu(item); })
+                          .child("⋯")
+                      )
+                      .child(
+                        div().id(`ql-rm-${item.path}`).px(3).py(1).rounded(4).text_size(11).text_color(t.dim)
+                          .hover((st) => st.bg(t.raised).text_color(t.blocked)).tooltip("Remove from Quick Launch")
+                          .on_mouse_down("left", (_ev, cx) => cx.stop_propagation())
+                          .on_click((_ev, cx) => { cx.stop_propagation(); this.toggleBookmark(item.name, item.path, cx); })
+                          .child("×")
+                      )
+                  )
+                )
+            )
+        );
+      }
+    }
+
+    return v_flex().size_full().min_h(0).overflow_hidden()
+      .on_window_mouse_move((e, cx) => {
+        if (e.pressed_button !== "left" && this.pressedQl !== null) {
+          this.pressedQl = this.overQl = null;
+          cx.notify();
+        }
+      })
+      .child(header)
+      .child(
+        v_flex().id("orbit-ql-scroll").flex_1().min_h(0).px(8).pb(4).gap(1)
+          .overflow_y_scrollbar().mode("hover").track_scroll(this.qlScroll)
           .children(rows)
       );
   }
@@ -1220,6 +1303,7 @@ export default class OrbitSidebar extends View {
     if (this.part === "top") rememberWidth(root, node);
     switch (this.part) {
       case "top": return this.renderTop(t, narrow, window()?.platform === "macos", width);
+      case "quicklaunch": return this.renderQuickLaunch(t, narrow, width, cx);
       case "quota": return this.quota ? this.quota.render(t, narrow, cx) : div().size_full();
       case "agents": return this.renderAgents(t, narrow);
       case "context": return this.renderActiveContext(t, narrow, width, cx);

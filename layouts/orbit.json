@@ -101,6 +101,13 @@
         { "value": "hide", "label": "Hide" }
       ]
     },
+    "show_quicklaunch": {
+      "kind": "switch",
+      "label": "Show quick launch",
+      "description": "Show bookmarked Quick Launch folders in the sidebar.",
+      "default": true,
+      "set": { "off": { "sidebar-quicklaunch": { "hidden": true } } }
+    },
     "show_agents": {
       "kind": "switch",
       "label": "Show agents",
@@ -157,6 +164,15 @@
               "size": { "weight": 3 },
               "min": 110,
               "content": { "mod": "orbit-sidebar", "props": { "part": "spaces" } }
+            },
+            {
+              "id": "sidebar-quicklaunch",
+              "type": "block",
+              "size": { "px": 28 },
+              "min": 28,
+              "max": 260,
+              "resizable": false,
+              "content": { "mod": "orbit-sidebar", "props": { "part": "quicklaunch" } }
             },
             {
               "id": "agents",

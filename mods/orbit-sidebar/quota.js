@@ -1,7 +1,7 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, appHome, checking, exec, knownAgents, layoutOptions, openOverlay, panes, readTextFile, run, setShared, shared, window } from "herdr";
-import { MASKED_MONEY, expandHome, formatCountdown, isPrivacyEnabled, loadOrbitConfig, piSessionKey, readStorage } from "./sidebar-util.js";
+import { agents, appHome, checking, exec, knownAgents, layout, layoutOptions, openOverlay, panes, readTextFile, run, setShared, shared, window } from "herdr";
+import { MASKED_MONEY, expandHome, findNode, formatCountdown, isPrivacyEnabled, loadOrbitConfig, piSessionKey, readStorage } from "./sidebar-util.js";
 import { getProviderMeta, normalizeProviderId } from "./providers.js";
 
 const COLLAPSED_PX = 30;
@@ -63,6 +63,7 @@ export class QuotaWidget {
   constructor(cx) {
     this.loading = false;
     this.collapsed = readStorage("orbit.quota.collapsed", "pm.quota.collapsed", "false") === "true";
+    this.quotaResize = null;
     this.mode = readStorage("orbit.quota.mode", "pm.quota.mode", "active") || "active"; // "active" | "all"
     try {
       this.hidden = new Set(JSON.parse(readStorage("orbit.quota.hidden", "pm.quota.hidden", "[]")));
@@ -90,8 +91,22 @@ export class QuotaWidget {
     });
   }
 
+  fitCollapsedHeight() {
+    if (checking() || !this.collapsed || !window()?.visible || layoutOptions().show_quota === false) return;
+    const node = findNode(layout(), "sidebar-quota");
+    if (!node || node.hidden || node.size?.px === COLLAPSED_PX) {
+      this.quotaResize = null;
+      return;
+    }
+    const key = `${node.size?.px}:${COLLAPSED_PX}`;
+    if (this.quotaResize === key) return;
+    this.quotaResize = key;
+    run("layout.resize", { id: "sidebar-quota", px: COLLAPSED_PX });
+  }
+
   toggleCollapsed(cx) {
     this.collapsed = !this.collapsed;
+    this.quotaResize = null;
     if (!checking()) localStorage.setItem("orbit.quota.collapsed", String(this.collapsed));
     run("layout.resize", { id: "sidebar-quota", px: this.collapsed ? COLLAPSED_PX : EXPANDED_PX });
     cx.notify();
@@ -479,7 +494,10 @@ export class QuotaWidget {
           )
       );
 
-    if (this.collapsed) return v_flex().size_full().child(header);
+    if (this.collapsed) {
+      this.fitCollapsedHeight();
+      return v_flex().size_full().child(header);
+    }
 
     const rows = [];
 
