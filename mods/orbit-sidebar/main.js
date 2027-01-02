@@ -3,6 +3,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, appHome, checking, closeOverlay, exec, focused, home, keys, knownAgents, layout, layoutOptions, openOverlay, panes, pickFolder, props, run, setAgentOrder, setShared, shared, spaces, terminals, theme, updates, window } from "herdr";
 import {
   DEFAULT_SIDEBAR_WIDTH,
+  MASKED_MONEY,
   SIDEBAR,
   expanded,
   findNode,
@@ -20,6 +21,8 @@ import {
 import { detectFolderBadge, fallbackBadge } from "./stack-detect.js";
 import { QuotaWidget } from "./quota.js";
 import { activeContext, CONTEXT_CARD, contextBarWidths, contextPanelHeight } from "./active-context.js";
+
+const SUPPORTED_CONTEXT_APPS = new Set(["pi", "antigravity", "agy", "opencode", "claude", "claude-code", "codex"]);
 
 function agentPriority(status) {
   if (status === "blocked") return 4;
@@ -132,10 +135,10 @@ export default class OrbitSidebar extends View {
 
     this.part = props()?.part ?? "spaces";
     if (this.part === "context") {
-      if (!checking()) cx.timer.every(12000, (cx) => {
+      if (!checking()) cx.timer.every(8000, (cx) => {
         if (!window()?.visible || layoutOptions().show_active_context === false) return;
         const context = activeContext(focused(), panes(), agents());
-        if (context?.agent?.app === "pi") this.refreshActiveContext(context.terminal, cx);
+        if (SUPPORTED_CONTEXT_APPS.has(String(context?.agent?.app ?? "").toLowerCase())) this.refreshActiveContext(context.terminal, cx);
       });
       return;
     }
@@ -1122,7 +1125,7 @@ export default class OrbitSidebar extends View {
     const context = activeContext(focused(), panes(), agents());
     const name = context?.agent?.program?.name || context?.agent?.app;
     const address = context?.terminal;
-    const eligible = context?.agent?.app === "pi" && /^t[1-9]\d*$/.test(address);
+    const eligible = SUPPORTED_CONTEXT_APPS.has(String(context?.agent?.app ?? "").toLowerCase()) && /^t[1-9]\d*$/.test(address);
     const target = eligible ? address : null;
     if (this.contextAddress !== target) {
       this.contextAddress = target;
@@ -1185,7 +1188,7 @@ export default class OrbitSidebar extends View {
       .when(last != null, (el) => el.child(div().flex_none().text_color(t.ansi3).child(`(+${label.toLowerCase()} ${contextTokens(last)})`)));
     const input = legend("In", "↑", t.ansi2, totals.input, split?.input);
     const output = legend("Out", "↓", t.ansi1, totals.output, split?.output);
-    const cost = data.cost == null ? null : `$${data.cost.toFixed(data.cost > 0 && data.cost < 1 ? 3 : 2)}`;
+    const cost = data.cost == null ? null : (isPrivacyEnabled() ? MASKED_MONEY : `$${data.cost.toFixed(data.cost > 0 && data.cost < 1 ? 3 : 2)}`);
     const tokens = `${totalTokens(data.used)} / ${contextTokens(data.capacity)}`;
     const estimateTip = split?.estimated > 0 ? `\nIncludes ${split.estimated} estimated context tokens.` : "";
     const contextSummary = div().min_w(0).truncate().text_size(stackMetrics ? 9.5 : 10.5).text_color(t.muted)

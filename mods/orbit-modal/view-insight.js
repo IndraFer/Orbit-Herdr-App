@@ -52,13 +52,14 @@ function compactTokens(value) {
  * @param {ReturnType<typeof import('herdr').theme>} t
  */
 function tokenHistoryCard(modal, data, t) {
-  const sources = data.tokenSources;
+  const sources = data?.tokenSources ?? {};
+  const series = data?.series ?? [];
   const harnesses = /** @type {TokenHarness[]} */ (Object.keys(TOKEN_HARNESSES));
   const harness = modal.tokenHistoryHarness
-    ?? harnesses.find((id) => data.series.some((d) => d.tokenUsage?.[id])) ?? "pi";
+    ?? harnesses.find((id) => series.some((d) => d.tokenUsage?.[id])) ?? "pi";
   const buckets = /** @type {const} */ ([["input", "Input", t.accent], ["output", "Output", t.ansi6],
     ["read", "Cache read", t.ansi5], ["write", "Cache write", t.working]]);
-  const dates = data.series.map((day) => ({ date: day.date, usage: day.tokenUsage?.[harness] ?? {} }));
+  const dates = series.map((day) => ({ date: day.date, usage: day.tokenUsage?.[harness] ?? {} }));
   const ticks = visibleTickSet(dates.length, dates.length <= 7 ? 7 : 4);
   const requests = dates.reduce((total, day) => total + (day.usage.requests ?? 0), 0);
   const peak = Math.max(1, ...dates.map(({ usage }) => buckets.reduce((sum, [key]) => sum + (usage[key] ?? 0), 0)));
@@ -72,9 +73,16 @@ function tokenHistoryCard(modal, data, t) {
           .bg(id === harness ? t.solid : t.raised).text_color(id === harness ? t.solid_foreground : t.muted)
           .on_click((_e, cx) => { modal.tokenHistoryHarness = id; cx.notify(); }).child(TOKEN_HARNESSES[id])
       ))))
-    .child(div().text_size(10.5).text_color(t.dim).child(requests
+    .child(div().text_size(10.5).text_color(t.dim).child(!data
+      ? (modal.insightLoading ? "Loading session token history…" : "Local harness history · includes closed sessions")
+      : requests
       ? `${requests} recorded requests · includes closed sessions${sources[harness] === "ok" ? "" : " · partial source"}`
       : "Local harness history · includes closed sessions"));
+  if (!data) {
+    return card
+      .child(h_flex().mt_auto().h(STACK_PX + 6).flex_none().items_end().border_b(1).border_color(t.border)
+        .child(div().w_full().h(2).bg(t.raised)));
+  }
   const source = sources[harness];
   if (!requests) {
     const note = source === "not found" ? "Local session store not found."
@@ -294,8 +302,9 @@ export function renderInsightView(modal, t) {
         .child(barChartCard("ins-ch-git", "Daily Git Commits", t.done, `peak ${maxCommits}/day`, `${totals.commits} commits`, commitSeries, t.done, "commits"))
     )
     // Row 2: Provider Usage + Session Token History
-    .child(h_flex().id("ins-usage-charts").gap(12).items_stretch().flex_none().child(provChartCard)
-      .when(Boolean(data?.tokenSources), (el) => el.child(tokenHistoryCard(modal, data, t))))
+    .child(h_flex().id("ins-usage-charts").gap(12).items_stretch().flex_none()
+      .child(provChartCard)
+      .child(tokenHistoryCard(modal, data, t)))
     // Summary ranking cards
     .child(
       h_flex().gap(12).items_stretch().flex_none()

@@ -2,6 +2,11 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.2.3] - 2027-01-02
+
+- Extend **Active Session Context** (`orbit-sidebar/native-context.mjs`) to support Antigravity (`antigravity` / `agy`), OpenCode (`opencode` read-only SQLite via `node:sqlite`), Claude Code, and Codex alongside Pi, with built-in model context window defaults + optional `orbit.json` `context.limits` overrides and Privacy Mode cost masking.
+- Render Insight Row 2 (`Provider Usage` + `Session Token History`) side-by-side immediately on open with a matching placeholder track while analytics load, eliminating the layout jump.
+
 ## [1.2.2] - 2027-01-01
 
 - Remove manual read/unread actions and badges from Workspaces, Agents, and Summary. Keep native agent status, Inbox, and sub-agent summaries.
