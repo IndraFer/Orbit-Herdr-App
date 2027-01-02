@@ -1,7 +1,19 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { agents, panes, run, shared } from "herdr";
-import { age, agentDisplay, appIcon, findCoordinatorAgent, findSpaceAgentForPath, openOrLaunchRepo, providerBadge } from "./helpers.js";
+import {
+  age,
+  appIcon,
+  findCoordinatorAgent,
+  findSpaceAgentForPath,
+  isPrivacyMode,
+  maskBranch,
+  maskPath,
+  maskProject,
+  maskedAgentDisplay,
+  openOrLaunchRepo,
+  providerBadge,
+} from "./helpers.js";
 
 export function buildInboxItems() {
   const asksMap = shared("orbit.asks.map") ?? {};
@@ -12,7 +24,8 @@ export function buildInboxItems() {
   for (const a of agents()) {
     if (a.status !== "blocked" && a.status !== "done") continue;
     const pane = allPanes.find((p) => p.pane === a.pane) ?? null;
-    const disp = agentDisplay(a, pane);
+    const disp = maskedAgentDisplay(a, pane);
+    const privacy = isPrivacyMode();
     const ask = asksMap[a.address] ?? {
       kind: a.status === "blocked" ? "QUESTION" : "DONE",
       question: a.title || (a.status === "blocked" ? "Waiting for your input" : "Finished turn"),
@@ -27,7 +40,7 @@ export function buildInboxItems() {
       title: disp.full,
       project: disp.project,
       label: disp.label,
-      subtitle: ask.question,
+      subtitle: privacy ? "[Hidden in Privacy Mode]" : ask.question,
       badge: a.status === "blocked" ? (ask.kind === "APPROVAL" ? "APPROVAL" : "ASK") : "DONE",
       since: a.since ?? Date.now(),
       agent: a,
@@ -48,7 +61,7 @@ export function buildInboxItems() {
       id: `git:${g.path}`,
       type: "git",
       urgent: (g.prs?.length ?? 0) > 0,
-      title: g.name,
+      title: maskProject(g.name),
       subtitle: summary,
       badge: g.remote?.label || "LOCAL",
       since: g.checkedAt ?? Date.now(),
@@ -113,7 +126,7 @@ export function renderInboxView(modal, t) {
               .child(
                 h_flex().gap(5).items_center()
                   .child(div().px(5).py(1).rounded(4).bg(`${badgeColor}22`).text_color(badgeColor).text_size(9.5).font_bold().child(item.badge))
-                  .when(item.type === "git", (el) => el.child(div().text_size(10.5).text_color(t.dim).truncate().child(item.repo.branch)))
+                  .when(item.type === "git", (el) => el.child(div().text_size(10.5).text_color(t.dim).truncate().child(maskBranch(item.repo.branch))))
               );
           })
         )
@@ -128,7 +141,8 @@ export function renderInboxView(modal, t) {
     const a = selected.agent;
     const ask = selected.ask;
     const pane = selected.pane ?? panes().find((p) => p.pane === a.pane);
-    const disp = agentDisplay(a, pane);
+    const disp = maskedAgentDisplay(a, pane);
+    const privacy = isPrivacyMode();
     const chipColor = a.status === "blocked" ? t.blocked : t.done;
 
     detail = v_flex().flex_1().min_w(0).h_full().min_h(0)
@@ -156,7 +170,7 @@ export function renderInboxView(modal, t) {
           .child(
             v_flex().p(12).gap(4).rounded(9).bg(`${chipColor}18`).border_1().border_color(`${chipColor}55`)
               .child(div().text_size(10).font_bold().text_color(chipColor).child(a.status === "blocked" ? "AGENT REQUEST" : "COMPLETION SUMMARY"))
-              .child(div().text_size(13.5).line_height("19px").font_medium().text_color(t.foreground).child(ask.question))
+              .child(div().text_size(13.5).line_height("19px").font_medium().text_color(t.foreground).child(privacy ? "[Hidden in Privacy Mode]" : ask.question))
           )
           .child(
             v_flex().gap(6)
@@ -165,14 +179,14 @@ export function renderInboxView(modal, t) {
                 h_flex().gap(16).p(10).rounded(8).bg(t.surface).border_1().border_color(t.border)
                   .child(v_flex().gap(2).child(div().text_size(10).text_color(t.dim).child("AGENT")).child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(a.program?.name || a.app || "Agent")))
                   .child(v_flex().gap(2).child(div().text_size(10).text_color(t.dim).child("TERMINAL")).child(div().text_size(12.5).text_color(t.muted).child(a.address)))
-                  .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(10).text_color(t.dim).child("FOLDER & BRANCH")).child(div().text_size(12).text_color(t.muted).truncate().child(`${pane?.cwd || "—"}${pane?.branch ? ` (${pane.branch})` : ""}`)))
+                  .child(v_flex().flex_1().min_w(0).gap(2).child(div().text_size(10).text_color(t.dim).child("FOLDER & BRANCH")).child(div().text_size(12).text_color(t.muted).truncate().child(`${maskPath(pane?.cwd) || "—"}${pane?.branch ? ` (${maskBranch(pane.branch)})` : ""}`)))
               )
           )
           .when(Boolean(ask.snippet), (el) =>
             el.child(
               v_flex().gap(6)
                 .child(div().text_size(10.5).font_bold().text_color(t.dim).child("02 / LIVE TERMINAL CONTEXT"))
-                .child(div().p(10).rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(11.5).line_height("17px").text_color(t.muted).child(ask.snippet))
+                .child(div().p(10).rounded(8).bg(t.surface).border_1().border_color(t.border).text_size(11.5).line_height("17px").text_color(t.muted).child(privacy ? "[Hidden in Privacy Mode]" : ask.snippet))
             )
           )
           .when(ask.options?.length > 0, (el) =>
@@ -215,6 +229,7 @@ export function renderInboxView(modal, t) {
       );
   } else {
     const g = selected.repo;
+    const privacy = isPrivacyMode();
     const targetAgent = findSpaceAgentForPath(g.path) ?? findCoordinatorAgent();
     detail = v_flex().flex_1().min_w(0).h_full().min_h(0)
       .child(
@@ -222,7 +237,7 @@ export function renderInboxView(modal, t) {
           .child(
             h_flex().gap(8).items_center()
               .child(providerBadge(t, g.remote?.label))
-              .child(div().text_size(12).text_color(t.dim).child(g.branch))
+              .child(div().text_size(12).text_color(t.dim).child(maskBranch(g.branch)))
               .child(div().flex_1())
               .child(
                 h_flex().id("inb-g-open").h(26).px(10).rounded(6).bg(t.solid).text_color(t.solid_foreground).text_size(11.5).font_medium().items_center().cursor_pointer()
@@ -236,7 +251,7 @@ export function renderInboxView(modal, t) {
                   .child("Changes Diff")
               )
           )
-          .child(div().text_size(17).font_bold().text_color(t.foreground).child(g.name))
+          .child(div().text_size(17).font_bold().text_color(t.foreground).child(maskProject(g.name)))
           .child(
             h_flex().gap(8)
               .child(div().px(8).py(3).rounded(5).bg(`${t.working}22`).text_color(t.working).text_size(11.5).font_semibold().child(`${g.dirty} modified`))
@@ -253,7 +268,7 @@ export function renderInboxView(modal, t) {
                     g.files.map((f) =>
                       h_flex().gap(8).text_size(12)
                         .child(div().w(20).font_bold().text_color(t.working).child(f.code))
-                        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(f.path))
+                        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(privacy ? maskPath(f.path) : f.path))
                     )
                   )
                 )
@@ -268,7 +283,7 @@ export function renderInboxView(modal, t) {
                     h_flex().p(9).gap(8).rounded(7).bg(t.surface).border_1().border_color(t.border).items_center()
                       .child(providerBadge(t, pr.provider))
                       .child(div().text_size(12).font_bold().text_color(t.accent).child(`#${pr.number}`))
-                      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(pr.title))
+                      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(privacy ? `Pull Request #${pr.number}` : pr.title))
                   )
                 )
             )
@@ -282,9 +297,9 @@ export function renderInboxView(modal, t) {
               h_flex().id("inb-g-send").h(34).px(14).rounded(7).bg(t.solid).text_color(t.solid_foreground).text_size(12).font_semibold().items_center().cursor_pointer()
                 .on_click((_e, cx) => {
                   const txt = modal.replyInput.value().trim();
-                  if (txt) modal.sendReply(targetAgent.address, `[${g.name} (${g.branch})] ${txt}`, { space: g.name, targetLabel: targetAgent.space_name }, cx);
+                  if (txt) modal.sendReply(targetAgent.address, `[${g.name} (${g.branch})] ${txt}`, { space: maskProject(g.name), targetLabel: maskProject(targetAgent.space_name) }, cx);
                 })
-                .child(`Send to ${targetAgent.space_name}`)
+                .child(`Send to ${maskProject(targetAgent.space_name)}`)
             )
         )
       );

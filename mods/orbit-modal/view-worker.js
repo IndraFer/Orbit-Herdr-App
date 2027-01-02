@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
 import { agents, panes, run } from "herdr";
-import { age, agentDisplay, appIcon, findCoordinatorAgent } from "./helpers.js";
+import { age, appIcon, findCoordinatorAgent, isPrivacyMode, maskBranch, maskPath, maskProject, maskedAgentDisplay } from "./helpers.js";
 
 export function renderWorkerView(modal, t, cx) {
   const allAgents = agents();
@@ -17,13 +17,16 @@ export function renderWorkerView(modal, t, cx) {
       .child(div().text_size(12).text_color(t.dim).child("Start an agent from the sidebar or tab bar first."));
   }
 
+  const privacy = isPrivacyMode();
   const pane = panes().find((p) => p.pane === ag.pane);
-  const disp = agentDisplay(ag, pane);
+  const disp = maskedAgentDisplay(ag, pane);
   const coord = findCoordinatorAgent();
-  const coordDisp = coord ? agentDisplay(coord) : null;
+  const coordDisp = coord ? maskedAgentDisplay(coord) : null;
   const target = modal.workerSendTarget === "coord" && coord ? coord : ag;
   const targetDisp = target === coord && coordDisp ? coordDisp : disp;
-  const screenText = modal.workerScreens[ag.address] ?? "Loading terminal output…";
+  const screenText = privacy
+    ? "[Terminal output hidden in Privacy Mode]"
+    : (modal.workerScreens[ag.address] ?? "Loading terminal output…");
   const statusColor = ag.status === "blocked" ? t.blocked : ag.status === "working" ? t.working : ag.status === "done" ? t.done : t.dim;
 
   const metaRow = (label, value) =>
@@ -38,7 +41,7 @@ export function renderWorkerView(modal, t, cx) {
         .children(
           allAgents.map((w) => {
             const active = w.address === ag.address;
-            const wDisp = agentDisplay(w);
+            const wDisp = maskedAgentDisplay(w);
             const dotColor = w.status === "blocked" ? t.blocked : w.status === "working" ? t.working : w.status === "done" ? t.done : t.dim;
             return h_flex().id(`ws-pill-${w.address}`).h(24).px(8).gap(5).rounded(6).items_center().cursor_pointer().flex_none().text_size(11.5)
               .when(active, (el) => el.bg(t.selected).border_1().border_color(t.accent).text_color(t.foreground).font_semibold())
@@ -76,8 +79,8 @@ export function renderWorkerView(modal, t, cx) {
         .child(
           v_flex().p(12).gap(6).rounded(9).bg(t.surface).border_1().border_color(t.border)
             .child(metaRow("TERMINAL", `${ag.address} · ${ag.program?.name || ag.app || "Agent"}`))
-            .child(metaRow("BRANCH", pane?.branch || "—"))
-            .child(metaRow("FOLDER", pane?.cwd || "—"))
+            .child(metaRow("BRANCH", maskBranch(pane?.branch) || "—"))
+            .child(metaRow("FOLDER", maskPath(pane?.cwd) || "—"))
             .child(metaRow("UPDATED", ag.since ? `${age(Date.now() - ag.since)} ago` : "live"))
         )
         .child(
@@ -119,7 +122,7 @@ export function renderWorkerView(modal, t, cx) {
                 h_flex().id("ws-target-toggle").h(23).px(8).rounded(5).bg(t.surface).border_1().border_color(t.border)
                   .text_size(11).text_color(t.muted).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground))
                   .on_click((_e, cx) => { modal.workerSendTarget = modal.workerSendTarget === "coord" ? "worker" : "coord"; cx.notify(); })
-                  .child(`Target: ${modal.workerSendTarget === "coord" ? coord.space_name : ag.space_name}`)
+                  .child(`Target: ${maskProject(modal.workerSendTarget === "coord" ? coord.space_name : ag.space_name)}`)
               )
             )
         )

@@ -1,15 +1,11 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared } from "herdr";
-import { age } from "./helpers.js";
+import { age, formatUsd } from "./helpers.js";
 import { getProviderMeta } from "./providers.js";
 
 function money(val) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return "$0.00";
-  const sign = n < 0 ? "-" : "";
-  const [intPart, decPart] = Math.abs(n).toFixed(2).split(".");
-  return `${sign}$${intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${decPart}`;
+  return formatUsd(val);
 }
 
 function formatMoneyValue(raw, fallbackNum = 0) {

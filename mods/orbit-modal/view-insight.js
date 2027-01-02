@@ -1,14 +1,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared } from "herdr";
+import { formatUsd, maskBranch, maskProject } from "./helpers.js";
 import { getProviderMeta } from "./providers.js";
 
 function money(v) {
-  const n = Number(v ?? 0);
-  if (!Number.isFinite(n)) return "$0.00";
-  const sign = n < 0 ? "-" : "";
-  const [intPart, decPart] = Math.abs(n).toFixed(2).split(".");
-  return `${sign}$${intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${decPart}`;
+  return formatUsd(v);
 }
 
 function shortModelName(name) {
@@ -314,7 +311,7 @@ export function renderInsightView(modal, t) {
             "Top Projects by Cost",
             "#ec4899",
             (data?.topProjects ?? []).map((p, i) =>
-              rankRow(`rk-p-${i}`, i, p.name, `${p.turns} turns`, money(p.cost), t.foreground)
+              rankRow(`rk-p-${i}`, i, maskProject(p.name), `${p.turns} turns`, money(p.cost), t.foreground)
             ),
             `No tracked sessions in the last ${days} days.`
           )
@@ -336,7 +333,7 @@ export function renderInsightView(modal, t) {
             "Busiest Repos",
             t.working,
             (data?.topRepos ?? []).map((r, i) =>
-              rankRow(`rk-r-${i}`, i, r.name, `last ${days} days`, `${r.commits} ${r.commits === 1 ? "commit" : "commits"}`, t.done, (_e, cx) => {
+              rankRow(`rk-r-${i}`, i, maskProject(r.name), `last ${days} days`, `${r.commits} ${r.commits === 1 ? "commit" : "commits"}`, t.done, (_e, cx) => {
                 modal.selectedGitPath = r.path;
                 modal.switchView("git", cx);
               })
@@ -351,8 +348,8 @@ export function renderInsightView(modal, t) {
             t.accent,
             waitingGit.map((g, i) => {
               const tag = g.prs?.length > 0 ? `${g.prs.length} PR` : (g.added || g.deleted ? `+${g.added} -${g.deleted}` : `${g.dirty} files`);
-              const sub = `${g.remote?.label || "LOCAL"} · ${g.branch}`;
-              return rankRow(`rk-w-${i}`, i, g.name, sub, tag, g.prs?.length > 0 ? t.accent : t.working, (_e, cx) => {
+              const sub = `${g.remote?.label || "LOCAL"} · ${maskBranch(g.branch)}`;
+              return rankRow(`rk-w-${i}`, i, maskProject(g.name), sub, tag, g.prs?.length > 0 ? t.accent : t.working, (_e, cx) => {
                 modal.selectedGitPath = g.path;
                 modal.switchView("git", cx);
               });

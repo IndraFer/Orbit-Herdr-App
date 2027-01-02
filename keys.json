@@ -11,5 +11,8 @@
     "cmd-p": "orbit-tabs.quickopen",
     "cmd-shift-f": "orbit-tabs.search",
     "cmd-shift-h": "orbit-tabs.privacy"
+  },
+  "mod:orbit-viewer": {
+    "cmd-s": "orbit-viewer.save"
   }
 }

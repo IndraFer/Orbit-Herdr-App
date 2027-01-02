@@ -2,6 +2,14 @@
 
 All notable changes to **Orbit Open-Workspace (Orbit Herdr)** will be documented in this file.
 
+## [1.3.0] - 2027-01-02
+
+- **Quick Open (`Cmd+P`):** Compact workspace file picker (`view-quickopen.js`) using `rg --files` (with `find` fallback), fuzzy/substring ranking, `↑↓`/`Enter` navigation, `Split` side-by-side action, and Privacy Mode masking.
+- **Project Search (`Cmd+Shift+F`):** Workspace text search (`view-search.js` + `Search` modal tab) using `rg --vimgrep` (with `grep` fallback), case-sensitive (`Aa`) toggle, glob filter, grouped results opening directly in `orbit-viewer` at line number (`+ Split`).
+- **Git Quick Actions (`view-git.js`):** Safe `Fetch`, `Pull`, `Push`, inline local `Branches` switcher, live porcelain Working Tree with per-file `Stage`/`Unstage`, `Stage All`/`Unstage All`, inline `Diff` toggle, `Viewed` review checkmarks, click-to-open files in `orbit-viewer`, Quick Commit composer, and clickable PR/Issue URLs.
+- **Modal Privacy Mode (`Cmd+Shift+H`):** Deterministic masking of project/repo names, non-main branches, remote URLs, file paths, terminal/ask text, and USD spend amounts across all modal views (`Insight`, `Inbox`, `Git`, `Kanban`, `Agents`, `Quota`, `Search`, `Quick Open`).
+- **Keybindings (`keys.json`):** Add `"mod:orbit-viewer": { "cmd-s": "orbit-viewer.save" }` to the portable bundle.
+
 ## [1.2.3] - 2027-01-02
 
 - Extend **Active Session Context** (`orbit-sidebar/native-context.mjs`) to support Antigravity (`antigravity` / `agy`), OpenCode (`opencode` read-only SQLite via `node:sqlite`), Claude Code, and Codex alongside Pi, with built-in model context window defaults + optional `orbit.json` `context.limits` overrides and Privacy Mode cost masking.

@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, run, shared } from "herdr";
-import { age, agentDisplay, appIcon, openOrLaunchRepo, providerBadge } from "./helpers.js";
+import { age, appIcon, isPrivacyMode, maskBranch, maskProject, maskedAgentDisplay, openOrLaunchRepo, providerBadge } from "./helpers.js";
 
 export function renderKanbanView(modal, t) {
   const allAgents = agents();
@@ -33,9 +33,12 @@ export function renderKanbanView(modal, t) {
 
   const agentCard = (a, barColor, isBlocked) => {
     const pic = appIcon(a.program, 14, t);
-    const disp = agentDisplay(a);
+    const disp = maskedAgentDisplay(a);
+    const privacy = isPrivacyMode();
     const ask = asksMap[a.address];
-    const prompt = isBlocked ? (ask?.question || a.title || "Waiting for input") : (a.pane_name || a.title || disp.label);
+    const prompt = privacy
+      ? (isBlocked ? "[Hidden in Privacy Mode]" : disp.label)
+      : (isBlocked ? (ask?.question || a.title || "Waiting for input") : (a.pane_name || a.title || disp.label));
     const elapsed = a.since ? age(Date.now() - a.since) : "";
 
     return h_flex().id(`km-ag-${a.address}`).rounded(8).bg(t.surface).border_1().border_color(t.border)
@@ -96,10 +99,10 @@ export function renderKanbanView(modal, t) {
           .child(
             h_flex().gap(6).items_center()
               .child(svg("mods/workspace-chrome/git-branch.svg").size(12).text_color(t.muted).flex_none())
-              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(g.name))
+              .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(maskProject(g.name)))
               .child(providerBadge(t, g.remote?.label))
           )
-          .child(div().text_size(11).text_color(g.dirty > 0 ? t.working : t.done).child(`${g.branch} · ${stats}`))
+          .child(div().text_size(11).text_color(g.dirty > 0 ? t.working : t.done).child(`${maskBranch(g.branch)} · ${stats}`))
           .child(
             h_flex().gap(5).pt(2).items_center()
               .child(
@@ -140,8 +143,8 @@ export function renderKanbanView(modal, t) {
           .child(div().px(6).py(2).rounded(4).bg(t.blocked).text_color("#ffffff").text_size(10).font_bold().flex_none().child("NEXT MOVE"))
           .child(
             v_flex().flex_1().min_w(0).gap(1)
-              .child(div().text_size(12.5).font_semibold().text_color(t.foreground).truncate().child(`${nextMove.space_name} · ${nextMove.tab_name}`))
-              .child(div().text_size(11.5).text_color(t.muted).truncate().child(asksMap[nextMove.address]?.question || nextMove.title || "Waiting for reply"))
+              .child(div().text_size(12.5).font_semibold().text_color(t.foreground).truncate().child(`${maskProject(nextMove.space_name)} · ${isPrivacyMode() ? "tab" : nextMove.tab_name}`))
+              .child(div().text_size(11.5).text_color(t.muted).truncate().child(isPrivacyMode() ? "[Hidden in Privacy Mode]" : (asksMap[nextMove.address]?.question || nextMove.title || "Waiting for reply")))
           )
           .child(
             h_flex().id("km-nm-btn").h(26).px(10).rounded(6).bg(t.blocked).text_color("#ffffff").text_size(11.5).font_semibold().items_center().cursor_pointer()
@@ -167,7 +170,7 @@ export function renderKanbanView(modal, t) {
               .when(!active, (el) => el.bg(t.raised).text_color(t.muted).hover((s) => s.bg(t.hover)))
               .on_click((_e, cx) => { modal.kanbanProject = active ? null : c.name; cx.notify(); })
               .when(c.blocked || c.dirty, (el) => el.child(div().size(6).rounded_full().bg(c.blocked ? t.blocked : t.working)))
-              .child(c.name);
+              .child(maskProject(c.name));
           })
         )
     )
